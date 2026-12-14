@@ -1444,3 +1444,24 @@ dialog h3 {
 
 /* short slots: show the time next to the title instead of hiding it */
 .b.own.sm .bt small { display: inline; margin-left: 4px }
+
+.hg { 
+  position: absolute; 
+  left: 2px; 
+  right: 2px; 
+  top: calc(var(--s) * var(--u)); 
+  height: calc(var(--u) / 4);
+  background: rgba(79,95,224,.12); 
+  border-radius: 4px; 
+  pointer-events: none 
+}
+
+.hg::after { 
+  content: attr(data-t); 
+  position: absolute; 
+  left: 4px; top: 50%; 
+  transform: translateY(-50%);
+  font-size: 10px; 
+  font-weight: 700; 
+  color: #3E4DD0 
+}
