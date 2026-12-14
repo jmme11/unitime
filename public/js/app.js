@@ -6,7 +6,7 @@ let H0 = 6, H1 = 22;   // compact default: 6am to 10pm (toggles to 0–24)
 const PAL = [["#7C5CE0","#E4DEFB","#4B2FB5"],["#F2A93B","#FDEFD2","#8A5200"],["#EF6B6B","#FDE0E0","#A62F2F"],["#2FBF9B","#D9F5EE","#0E6B54"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const STEP = 0.25, MINFREE = 0.5;   // dragging snaps to 15 minutes (typed times can be any minute); free gaps under 30 minutes aren't worth showing
+const STEP = 0.25, MINFREE = 0.5;
 const fmt = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (hh < 12 ? "am" : "pm"); };
 const dur = n => { const h = Math.floor(n), m = Math.round((n - h) * 60); return [h ? `${h} hr${h > 1 ? "s" : ""}` : "", m ? `${m} min` : ""].filter(Boolean).join(" "); };
 const fmtR = (a, b) => {
@@ -14,14 +14,14 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, addKind: "rec", editKind: "rec", fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
-const C = { peer: null, msgs: [] };
-let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, addKind: "rec", editKind: "rec", mTab: "sched", fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const C = { kind: "dm", peer: null, gid: null, name: "", msgs: [] };
+let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;
 const HERO = "/img/students.jpg";
 
 /* ===== Date & Recurrence Helpers ===== */
 const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const dowOf = date => (date.getDay() + 6) % 7; // 0=MON .. 6=SUN
+const dowOf = date => (date.getDay() + 6) % 7;
 
 function parseMeta(b) {
   const raw = b.title || "";
@@ -97,6 +97,7 @@ function weekDates() {
   else m.setDate(m.getDate() + S.dayOff);
   return DAYS.map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return x; });
 }
+const dowOfDate = date => (date.getDay() + 6) % 7;
 
 function render() {
   const root = $("#root");
@@ -124,16 +125,24 @@ function render() {
   const runs = freeRuns(), best = runs.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0];
   const g = S.groups.find(x => x.id === S.gid);
   const initial = esc(S.user.name[0].toUpperCase());
+  const totalUnread = Object.values(S.unread).reduce((a, b) => a + b, 0);
   root.innerHTML = `${DEMO ? '<div class="demo">Demo mode: no backend connected. Data stays in this browser.</div>' : ""}
-  <div class="app">${sidebar(me)}<main class="main"><div class="bar"><div class="logo"><span class="lg">${ico("cal")}</span>Unitime</div>
+  <div class="app mtab-${S.mTab}">${sidebar(me)}<main class="main"><div class="bar"><div class="logo"><span class="lg">${ico("cal")}</span>Unitime</div>
   <button class="me" data-act="out" aria-label="Sign out"><span>Sign out</span><i>${initial}</i></button></div>
-  <div class="hello"><h1>Welcome, ${esc(S.user.name.split(" ")[0])}</h1><p>Switch between your groups to compare schedules.</p></div><div class="top"><button type="button" class="dt-btn" data-act="pickwk" title="Pick a starting date">${dates[0].toLocaleDateString("en", { month: "short", day: "numeric" })} – ${dates[6].toLocaleDateString("en", { month: "short", day: "numeric" })}<input type="date" id="wkPick" aria-label="Choose starting date"></button>${S.dayOff !== 0 ? '<button type="button" class="wkb-now" data-act="wknow">Today</button>' : ""}<span class="wk">Repeats weekly</span>${g ? liveChip() : ""}
-  ${g ? '<button class="cta" data-act="add">+ Add class / busy time</button>' : ""}</div>
+  <div class="hello"><h1>Welcome, ${esc(S.user.name.split(" ")[0])}</h1><p>Switch between your groups to compare schedules.</p></div><div class="top"><button type="button" class="dt-btn" data-act="pickwk" title="Pick a starting date">${dates[0].toLocaleDateString("en", { month: "short", day: "numeric" })} – ${dates[6].toLocaleDateString("en", { month: "short", day: "numeric" })}<input type="date" id="wkPick" aria-label="Choose starting date"></button>${S.dayOff !== 0 ? '<button type="button" class="wkb-now" data-act="wknow">Today</button>' : ""}${g ? liveChip() : ""}
+  ${g ? '<button class="cta desk-add" data-act="add">+ Add class / busy time</button>' : ""}</div>
   <div class="tabs">${S.groups.map(x => `<button class="tab ${x.id === S.gid ? "on" : ""}" data-act="grp" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<button class="tab" data-act="newg" aria-label="Create or join a group">+</button></div>
   <div class="card">${!g ? `<div class="empty"><img src="${HERO}" alt="Friends laughing together"><div><h3>Start your barkada</h3><p>Create a group, or join a friend’s with an invite code. Everyone’s free hours will show up here.</p><button class="cta" data-act="newg">Create or join a group</button></div></div>` : `<div id="cal">${calHTML()}</div>`}</div>
   <div id="bp">${bestHTML(best)}</div>
   ${g ? `<p class="invite">Invite friends with code <code>${esc(g.invite_code)}</code> · ${S.members.length} member${S.members.length > 1 ? "s" : ""}</p>` : ""}
   ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(runs)}</div>
+  <nav class="mnav" aria-label="Main navigation">
+    <button type="button" class="mni ${S.mTab === "sched" ? "on" : ""}" data-act="mtab" data-t="sched">${ico()}<span>Schedule</span></button>
+    <button type="button" class="mni ${S.mTab === "free" ? "on" : ""}" data-act="mtab" data-t="free">${icoSpark()}<span>Free</span></button>
+    ${g ? `<button type="button" class="mni mni-add" data-act="add" aria-label="Add busy time">+</button>` : `<button type="button" class="mni mni-add" data-act="newg" aria-label="Create or join group">+</button>`}
+    <button type="button" class="mni ${S.mTab === "social" ? "on" : ""}" data-act="mtab" data-t="social">${icoChat()}<span>Chat${totalUnread ? ` (${totalUnread})` : ""}</span></button>
+    <button type="button" class="mni" data-act="newg">${icoUsers()}<span>Groups</span></button>
+  </nav>
   <dialog id="dAdd"><form method="dialog" id="fAdd"><h3>Add busy time</h3>
   <div class="seg" style="margin:10px 0 8px"><button type="button" data-act="akind" data-k="rec" class="on">Recurring</button><button type="button" data-act="akind" data-k="once">One-time</button></div>
   <label class="f" for="bt">What is it?</label><input id="bt" required maxlength="35" placeholder="e.g. Calculus">
@@ -175,9 +184,11 @@ function sidebar(me) {
   const seen = new Map();
   S.fr.friends.forEach(f => { if (f.id !== me) seen.set(f.id, { ...f, gid: "" }); });
   S.groups.forEach(g => (S.all[g.id] || []).forEach(m => { if (m.id !== me) seen.set(m.id, { ...m, gid: g.id }); }));
+  const curG = S.groups.find(x => x.id === S.gid);
   return `<aside class="side"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
   <div class="sl">Groups</div>${S.groups.map((g, i) => `<button class="gi ${g.id === S.gid ? "on" : ""}" data-act="grp" data-id="${g.id}">${av(g.name, PAL[i % 4])}<span>${esc(g.name)}<small>${(S.all[g.id] || []).length} members</small></span></button>`).join("")}
   <button class="gi" data-act="newg"><span class="av ic">+</span><span>New or join</span></button>
+  ${curG ? `<div class="sl">Group Chat</div><button class="gi" data-act="gchat" data-gid="${curG.id}">${av(curG.name, PAL[2])}<span>${esc(curG.name)}<small>${S.members.length} members</small></span></button>` : ""}
   <div class="sl">Friends</div>${[...seen.values()].map((m, i) => `<button class="gi" data-act="chat" data-id="${m.id}" data-gid="${m.gid || ""}" aria-label="Chat with ${esc(m.name)}">${av(m.name, PAL[(i + 1) % 4])}<span>${esc(m.name)}</span>${S.unread[m.id] ? `<span class="dot">${S.unread[m.id]}</span>` : ""}</button>`).join("") || '<p class="hint">Add friends, or join a group, and they show up here.</p>'}
   <button class="gi" data-act="addf"><span class="av ic">+</span><span>Add friend${S.fr.incoming.length ? `<small>${S.fr.incoming.length} request${S.fr.incoming.length > 1 ? "s" : ""} waiting</small>` : ""}</span>${S.fr.incoming.length ? `<span class="dot">${S.fr.incoming.length}</span>` : ""}</button></aside>`;
 }
@@ -192,6 +203,9 @@ function rightPanel(runs) {
 }
 const eye = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c0 1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
+const icoSpark = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>';
+const icoChat = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>';
+const icoUsers = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
 
 /* ===== Friends ===== */
 function friendDialog() {
@@ -246,7 +260,8 @@ function calHTML() {
   syncHours();
   const me = S.user.id, dates = weekDates(), todayStr = new Date().toDateString(), runs = freeRuns(), mineView = S.who === me;
   const pills = S.members.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
-  const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc msgb" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">💬 Message ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
+  const gchatBtn = S.gid ? `<button class="pc msgb" data-act="gchat" data-gid="${S.gid}">💬 Group chat</button>` : "";
+  const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">DM ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
   const toggle24 = `<button class="pc ${H0 === 0 ? "on" : ""}" data-act="tog24" style="--c:#4A5168;--bg:#EDF0F6;--tx:#1F2433;margin-left:auto" title="Switch between 6am–10pm and full 24-hour view">${H0 === 0 ? "24h: ON" : "24h"}</button>`;
   const blk = b => {
     const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h);
@@ -263,7 +278,7 @@ function calHTML() {
     }
     return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
   };
-  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}${toggle24}</div>
+  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${gchatBtn}${msgb}${toggle24}</div>
   <p class="edit-hint">${mineView ? "Drag across a day to add a one-time slot, or use <b>+ Add class / busy time</b> for recurring schedules." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
   <div class="row dh-row"><div class="wk-nav"><button type="button" class="wkb" data-act="day" data-d="-1" aria-label="Previous day">‹</button></div>${dates.map((dt, i) => {
     const dow = dowOf(dt);
@@ -358,8 +373,10 @@ document.addEventListener("click", e => {
   const a = t.dataset.act, id = t.dataset.id;
   if (a === "mode") { S.mode = t.dataset.m; S.msg = null; render(); }
   else if (a === "out") run(async () => { unsub?.(); unsubB?.(); unsubP?.(); unsubF?.(); S.pgid = null; closeChat(); await api.signOut(); S.user = null; S.gid = null; S.mode = "in"; render(); });
-  else if (a === "grp") { S.gid = id; run(refresh); }
+  else if (a === "grp") { S.gid = id; S.mTab = "sched"; run(refresh); }
+  else if (a === "mtab") { S.mTab = t.dataset.t; render(); }
   else if (a === "chat") run(() => openChat(id, t.dataset.gid));
+  else if (a === "gchat") run(() => openGroupChat(t.dataset.gid || S.gid));
   else if (a === "cclose") closeChat();
   else if (a === "pw") { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; t.setAttribute("aria-label", i.type === "password" ? "Show password" : "Hide password"); }
   else if (a === "propose") { navigator.clipboard?.writeText(t.dataset.t).catch(() => {}); S.msg = { t: "Copied to your clipboard: " + t.dataset.t }; render(); }
@@ -448,8 +465,17 @@ document.addEventListener("submit", e => {
     } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }
   })();
   if (f === "fChat") run(async () => {
-    const i = $("#cm"), body = i.value.trim(); if (!body || !C.peer) return;
-    i.value = ""; const m = await api.send(C.peer.id, body); C.msgs.push(m); paintMsgs();
+    const i = $("#cm"), body = i.value.trim(); if (!body) return;
+    i.value = "";
+    if (C.kind === "group" && C.gid) {
+      const m = await sendGroupMsg(C.gid, body);
+      C.msgs.push(m);
+      paintMsgs();
+    } else if (C.peer) {
+      const m = await api.send(C.peer.id, body);
+      C.msgs.push(m);
+      paintMsgs();
+    }
   });
   if (f === "fFriend") (async () => {
     const i = $("#fh"), h = i.value.trim(); if (!h) return;
@@ -546,28 +572,65 @@ document.addEventListener("keydown", e => {
   const p = mutate(id, patch); $(`.rz[data-id="${id}"][data-edge="${edge}"]`)?.focus(); run(() => p);
 });
 
-/* ===== Chat ===== */
-const personName = id => Object.values(S.all).flat().find(m => m.id === id)?.name || "Friend";
+/* ===== Direct & Group Chat ===== */
+const personName = id => Object.values(S.all).flat().find(m => m.id === id)?.name || S.fr.friends.find(f => f.id === id)?.name || "Friend";
+
+async function loadGroupMsgs(gid) {
+  if (api.groupMessages) return api.groupMessages(gid);
+  const key = "ut_gchat_" + gid;
+  return JSON.parse(localStorage.getItem(key) || "[]");
+}
+async function sendGroupMsg(gid, body) {
+  if (api.sendGroup) return api.sendGroup(gid, body);
+  const key = "ut_gchat_" + gid;
+  const list = JSON.parse(localStorage.getItem(key) || "[]");
+  const msg = { id: Date.now(), sender: S.user.id, sender_name: S.user.name, body, created_at: new Date().toISOString() };
+  list.push(msg);
+  localStorage.setItem(key, JSON.stringify(list));
+  return msg;
+}
+
 async function openChat(id, gid) {
   if (gid && gid !== S.gid) { S.gid = gid; await refresh(); }
   if (S.members.some(m => m.id === id)) S.who = id; S.unread[id] = 0; render();
-  C.peer = { id, name: personName(id) }; C.msgs = await api.messages(id);
+  C.kind = "dm"; C.peer = { id, name: personName(id) }; C.gid = null; C.name = C.peer.name;
+  C.msgs = await api.messages(id);
+  mountChatBox(C.name, `${S.online.has(id) ? "Online" : "Direct message"}`, PAL[0]);
+}
+async function openGroupChat(gid) {
+  if (!gid) return;
+  if (gid !== S.gid) { S.gid = gid; await refresh(); }
+  S.unread["g:" + gid] = 0; render();
+  const g = S.groups.find(x => x.id === gid);
+  C.kind = "group"; C.peer = null; C.gid = gid; C.name = g ? g.name : "Group chat";
+  C.msgs = await loadGroupMsgs(gid);
+  mountChatBox(C.name, `${S.members.length} member${S.members.length > 1 ? "s" : ""}`, PAL[2]);
+}
+function mountChatBox(title, sub, pal) {
   let el = $("#chat"); if (!el) { el = document.createElement("div"); el.id = "chat"; document.body.appendChild(el); }
-  el.innerHTML = `<section class="chat" role="dialog" aria-label="Chat with ${esc(C.peer.name)}"><header>${av(C.peer.name, PAL[0])}<b>${esc(C.peer.name)}</b><button class="x" data-act="cclose" aria-label="Close chat">×</button></header>
-  <div id="cl" class="cl" aria-live="polite"></div><form id="fChat"><input id="cm" maxlength="1000" required autocomplete="off" aria-label="Message" placeholder="Message ${esc(C.peer.name)}"><button class="cta" type="submit">Send</button></form></section>`;
+  el.innerHTML = `<section class="chat" role="dialog" aria-label="Chat: ${esc(title)}"><header>${av(title, pal)}<div style="flex:1;min-width:0"><b style="display:block">${esc(title)}</b><small style="color:var(--mut);font-size:11px">${esc(sub)}</small></div><button class="x" data-act="cclose" aria-label="Close chat">×</button></header>
+  <div id="cl" class="cl" aria-live="polite"></div><form id="fChat"><input id="cm" maxlength="1000" required autocomplete="off" aria-label="Message" placeholder="Message ${esc(title)}"><button class="cta" type="submit">Send</button></form></section>`;
   paintMsgs(); $("#cm").focus();
 }
 function paintMsgs() {
   const l = $("#cl"); if (!l) return;
-  l.innerHTML = C.msgs.length ? C.msgs.map(m => `<div class="m ${m.sender === S.user.id ? "me" : "them"}">${esc(m.body)}<small>${new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>`).join("") : '<p class="hint">Say hi and plan something.</p>';
+  l.innerHTML = C.msgs.length ? C.msgs.map(m => {
+    const isMe = m.sender === S.user.id;
+    const who = C.kind === "group" && !isMe ? `<b style="display:block;font-size:10.5px;color:#3E4DD0;margin-bottom:2px">${esc(m.sender_name || personName(m.sender))}</b>` : "";
+    return `<div class="m ${isMe ? "me" : "them"}">${who}${esc(m.body)}<small>${new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>`;
+  }).join("") : '<p class="hint">Say hi and plan something with the group.</p>';
   l.scrollTop = l.scrollHeight;
 }
-function closeChat() { C.peer = null; $("#chat")?.remove(); }
+function closeChat() { C.peer = null; C.gid = null; $("#chat")?.remove(); }
 function onIncoming(m) {
-  if (C.peer && m.sender === C.peer.id) { C.msgs.push(m); paintMsgs(); }
-  else { S.unread[m.sender] = (S.unread[m.sender] || 0) + 1; render(); }
+  if (m.group_id) {
+    if (C.kind === "group" && C.gid === m.group_id) { C.msgs.push(m); paintMsgs(); }
+    else if (m.sender !== S.user.id) { S.unread["g:" + m.group_id] = (S.unread["g:" + m.group_id] || 0) + 1; render(); }
+    return;
+  }
+  if (C.kind === "dm" && C.peer && m.sender === C.peer.id) { C.msgs.push(m); paintMsgs(); }
+  else if (m.sender !== S.user.id) { S.unread[m.sender] = (S.unread[m.sender] || 0) + 1; render(); }
 }
-
 async function boot() {
   S.user = await api.session();
   if (S.user) {

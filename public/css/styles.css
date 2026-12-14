@@ -1888,3 +1888,90 @@ dialog input[type="date"] {
   padding: 0 14px;
   font-size: 13px;
 }
+
+/* Mobile bottom navigation bar + responsive tab switching */
+.mnav {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .app {
+    padding-bottom: 84px;
+  }
+
+  .desk-add {
+    display: none;
+  }
+
+  /* Switch between Schedule, Free Together, and Chat/Friends on mobile */
+  .app.mtab-free .main {
+    display: none;
+  }
+  .app.mtab-free .right {
+    display: block;
+    width: 100%;
+    padding: 20px 16px;
+  }
+
+  .app.mtab-social .main {
+    display: none;
+  }
+  .app.mtab-social .side {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 16px;
+  }
+
+  .mnav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    background: rgba(255, 255, 255, .96);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid #E6EAF5;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -6px 24px rgba(30, 40, 90, .08);
+  }
+
+  .mni {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    border: 0;
+    background: none;
+    color: var(--mut);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 4px 2px;
+  }
+
+  .mni.on {
+    color: var(--ind);
+  }
+
+  .mni-add {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    min-height: 48px;
+    border-radius: 50%;
+    background: var(--ind);
+    color: #fff;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1;
+    box-shadow: 0 6px 16px -4px rgba(79, 95, 224, .6);
+  }
+}
