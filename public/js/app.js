@@ -14,7 +14,7 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, addKind: "rec", editKind: "rec", mTab: "sched", fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, recentEdit: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, addKind: "rec", editKind: "rec", mTab: "sched", fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
 const C = { kind: "dm", peer: null, gid: null, name: "", msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;
 const HERO = "/img/students.jpg";
@@ -97,7 +97,6 @@ function weekDates() {
   else m.setDate(m.getDate() + S.dayOff);
   return DAYS.map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return x; });
 }
-const dowOfDate = date => (date.getDay() + 6) % 7;
 
 function render() {
   const root = $("#root");
@@ -188,7 +187,7 @@ function sidebar(me) {
   return `<aside class="side"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
   <div class="sl">Groups</div>${S.groups.map((g, i) => `<button class="gi ${g.id === S.gid ? "on" : ""}" data-act="grp" data-id="${g.id}">${av(g.name, PAL[i % 4])}<span>${esc(g.name)}<small>${(S.all[g.id] || []).length} members</small></span></button>`).join("")}
   <button class="gi" data-act="newg"><span class="av ic">+</span><span>New or join</span></button>
-  ${curG ? `<div class="sl">Group Chat</div><button class="gi" data-act="gchat" data-gid="${curG.id}">${av(curG.name, PAL[2])}<span>${esc(curG.name)}<small>${S.members.length} members</small></span></button>` : ""}
+  ${curG ? `<div class="sl">Group Chat</div><button class="gi" data-act="gchat" data-gid="${curG.id}">${av(curG.name, PAL[2])}<span>${esc(curG.name)}<small>${S.members.length} members</small></span>${S.unread["g:" + curG.id] ? `<span class="dot">${S.unread["g:" + curG.id]}</span>` : ""}</button>` : ""}
   <div class="sl">Friends</div>${[...seen.values()].map((m, i) => `<button class="gi" data-act="chat" data-id="${m.id}" data-gid="${m.gid || ""}" aria-label="Chat with ${esc(m.name)}">${av(m.name, PAL[(i + 1) % 4])}<span>${esc(m.name)}</span>${S.unread[m.id] ? `<span class="dot">${S.unread[m.id]}</span>` : ""}</button>`).join("") || '<p class="hint">Add friends, or join a group, and they show up here.</p>'}
   <button class="gi" data-act="addf"><span class="av ic">+</span><span>Add friend${S.fr.incoming.length ? `<small>${S.fr.incoming.length} request${S.fr.incoming.length > 1 ? "s" : ""} waiting</small>` : ""}</span>${S.fr.incoming.length ? `<span class="dot">${S.fr.incoming.length}</span>` : ""}</button></aside>`;
 }
@@ -239,6 +238,17 @@ const pick = b => [b.title, b.day, b.start_h, b.end_h, on(b)].join("|");
 const liveChip = () => `<span id="lv" class="live-chip ${S.live ? "on" : ""}" role="status">${S.live ? "Live" : "Connecting…"}</span>`;
 const bestHTML = best => best ? `<div class="fp mfp"><div><b>${DN[best.d]} ${best.date.getDate()} · ${fmt(best.s)}–${fmt(best.s + best.n)}</b><span>Longest time everyone is free</span></div><span class="tag">Best</span></div>` : "";
 
+function lastEditTs(uid) {
+  let max = S.recentEdit[uid] || 0;
+  S.blocks.forEach(b => {
+    if (b.user_id !== uid) return;
+    const raw = b.updated_at || b.created_at;
+    const ts = raw ? Date.parse(raw) : (typeof b.id === "number" ? b.id : 0);
+    if (ts > max) max = ts;
+  });
+  return max;
+}
+
 function bounds(b) {
   let lo = H0, hi = H1;
   if (on(b)) mine().forEach(o => {
@@ -259,9 +269,12 @@ const clash = (cand, s, e, ignore) => mine().some(o => on(o) && !same(o.id, igno
 function calHTML() {
   syncHours();
   const me = S.user.id, dates = weekDates(), todayStr = new Date().toDateString(), runs = freeRuns(), mineView = S.who === me;
-  const pills = S.members.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
-  const gchatBtn = S.gid ? `<button class="pc msgb" data-act="gchat" data-gid="${S.gid}">💬 Group chat</button>` : "";
-  const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">DM ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
+  const orderedMembers = S.members.slice().sort((a, b) => {
+    if (a.id === me) return -1;
+    if (b.id === me) return 1;
+    return lastEditTs(b.id) - lastEditTs(a.id);
+  });
+  const pills = orderedMembers.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
   const toggle24 = `<button class="pc ${H0 === 0 ? "on" : ""}" data-act="tog24" style="--c:#4A5168;--bg:#EDF0F6;--tx:#1F2433;margin-left:auto" title="Switch between 6am–10pm and full 24-hour view">${H0 === 0 ? "24h: ON" : "24h"}</button>`;
   const blk = b => {
     const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h);
@@ -278,7 +291,7 @@ function calHTML() {
     }
     return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
   };
-  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${gchatBtn}${msgb}${toggle24}</div>
+  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${toggle24}</div>
   <p class="edit-hint">${mineView ? "Drag across a day to add a one-time slot, or use <b>+ Add class / busy time</b> for recurring schedules." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
   <div class="row dh-row"><div class="wk-nav"><button type="button" class="wkb" data-act="day" data-d="-1" aria-label="Previous day">‹</button></div>${dates.map((dt, i) => {
     const dow = dowOf(dt);
@@ -304,12 +317,16 @@ function paintLive() {
 const live = () => { if (D) S.pend = true; else paintLive(); };
 
 async function mutate(id, patch) {
-  const b = findB(id); if (!b) return; const prev = { ...b }; Object.assign(b, patch); live();
+  const b = findB(id); if (!b) return; const prev = { ...b }; Object.assign(b, patch);
+  S.recentEdit[b.user_id] = Date.now();
+  live();
   try { Object.assign(b, await api.updateBlock(DEMO ? +id : id, patch)); }
   catch (e) { Object.assign(b, prev); live(); throw e; }
 }
 async function createBlock(nb) {
-  const tmp = { ...nb, id: "tmp" + Date.now(), user_id: S.user.id, enabled: true }; S.blocks.push(tmp); S.who = S.user.id; live();
+  const tmp = { ...nb, id: "tmp" + Date.now(), user_id: S.user.id, enabled: true }; S.blocks.push(tmp); S.who = S.user.id;
+  S.recentEdit[S.user.id] = Date.now();
+  live();
   try {
     const row = await api.addBlock({ ...nb, enabled: true }), i = S.blocks.indexOf(tmp);
     if (S.blocks.some(b => same(b.id, row.id))) S.blocks.splice(i, 1); else S.blocks[i] = row;
@@ -317,17 +334,20 @@ async function createBlock(nb) {
   } catch (e) { S.blocks.splice(S.blocks.indexOf(tmp), 1); live(); throw e; }
 }
 async function removeBlock(id) {
-  const i = S.blocks.findIndex(b => same(b.id, id)); if (i < 0) return; const [b] = S.blocks.splice(i, 1); live();
+  const i = S.blocks.findIndex(b => same(b.id, id)); if (i < 0) return; const [b] = S.blocks.splice(i, 1);
+  S.recentEdit[b.user_id] = Date.now();
+  live();
   try { await api.delBlock(DEMO ? +id : id); } catch (e) { S.blocks.push(b); live(); throw e; }
 }
 function onBlockEvent(p) {
   const ids = S.members.map(m => m.id);
   if (p.eventType === "RELOAD") { api.blocks(ids).then(r => { if (!D) S.blocks = r; live(); }); return; }
-  if (p.eventType === "DELETE") { const i = S.blocks.findIndex(b => same(b.id, p.old.id)); if (i >= 0) { S.blocks.splice(i, 1); live(); } return; }
+  if (p.eventType === "DELETE") { const i = S.blocks.findIndex(b => same(b.id, p.old.id)); if (i >= 0) { S.recentEdit[S.blocks[i].user_id] = Date.now(); S.blocks.splice(i, 1); live(); } return; }
   const r = p.new; if (!r || !ids.includes(r.user_id) || (D && same(D.id, r.id))) return;
   const cur = findB(r.id);
   if (cur && pick(cur) === pick(r)) return;
   if (cur) Object.assign(cur, r); else S.blocks.push(r);
+  S.recentEdit[r.user_id] = Date.now();
   if (r.user_id !== S.user.id) S.flash[r.id] = 1;
   live();
 }
@@ -631,6 +651,7 @@ function onIncoming(m) {
   if (C.kind === "dm" && C.peer && m.sender === C.peer.id) { C.msgs.push(m); paintMsgs(); }
   else if (m.sender !== S.user.id) { S.unread[m.sender] = (S.unread[m.sender] || 0) + 1; render(); }
 }
+
 async function boot() {
   S.user = await api.session();
   if (S.user) {
