@@ -1975,3 +1975,123 @@ dialog input[type="date"] {
     box-shadow: 0 6px 16px -4px rgba(79, 95, 224, .6);
   }
 }
+
+/* Dynamic Free Together panel + Invite code popup */
+.fchips {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.fchip {
+  flex: 1;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #F1F3F9;
+  color: var(--mut);
+  cursor: pointer;
+}
+.fchip.on {
+  background: var(--ind);
+  color: #fff;
+}
+
+.slots-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.slot {
+  width: 100%;
+  text-align: left;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+.slot:hover {
+  border-color: #C7D0F8;
+}
+.slot.sel {
+  border-color: var(--ind);
+  box-shadow: 0 4px 12px -4px rgba(79, 95, 224, .35);
+}
+.sel-tag {
+  background: #E8EBFD;
+  color: #3E4DD0;
+}
+
+.more-btn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  border: 0;
+  background: none;
+  color: var(--ind);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  padding: 6px;
+}
+.more-btn:hover {
+  text-decoration: underline;
+}
+
+.rp-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.rp-acts .btn {
+  margin-top: 0;
+}
+.ghost-btn {
+  background: #E8EBFD;
+  color: #3E4DD0;
+  box-shadow: none;
+}
+.ghost-btn:hover {
+  background: #DCE1FB;
+}
+
+.code-btn {
+  border: 0;
+  background: #E8EBFD;
+  color: #3E4DD0;
+  font-family: monospace;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.code-btn:hover {
+  background: var(--ind);
+  color: #fff;
+}
+
+.inv-box p {
+  font-size: 13px;
+  color: var(--mut);
+  margin: 8px 0 14px;
+}
+.inv-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #F4F6FC;
+  border: 1px dashed #B9C4F2;
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.inv-code-row code {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: var(--ink);
+}
