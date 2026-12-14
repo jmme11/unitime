@@ -1,0 +1,366 @@
+import { api, sb, DEMO } from "./api.js";
+
+const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"], H0 = 8, H1 = 17;
+const PAL = [["#7C5CE0","#E4DEFB","#4B2FB5"],["#F2A93B","#FDEFD2","#8A5200"],["#EF6B6B","#FDE0E0","#A62F2F"],["#2FBF9B","#D9F5EE","#0E6B54"]];
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STEP = 0.25, MINFREE = 0.5;   // slots snap to 15 minutes; free gaps under 30 minutes aren't worth showing
+const fmt = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (hh < 12 ? "am" : "pm"); };
+const dur = n => { const h = Math.floor(n), m = Math.round((n - h) * 60); return [h ? `${h} hr${h > 1 ? "s" : ""}` : "", m ? `${m} min` : ""].filter(Boolean).join(" "); };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false };
+const C = { peer: null, msgs: [] };
+let unsub = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
+const HERO = "/img/students.jpg";
+
+/* ===== 4. App logic ===== */
+async function refresh() {
+  S.groups = await api.groups(S.user.id);
+  if (!S.groups.find(g => g.id === S.gid)) S.gid = S.groups[0]?.id || null;
+  if (S.gid) {
+    S.all = Object.fromEntries(await Promise.all(S.groups.map(async x => [x.id, await api.members(x.id)])));
+    S.members = S.all[S.gid];
+    S.blocks = await api.blocks(S.members.map(m => m.id));
+    if (!S.members.find(m => m.id === S.who)) S.who = S.user.id;
+  } else { S.members = []; S.blocks = []; S.all = {}; }
+  if (S.gid !== S.pgid) {   // who is looking at this group right now
+    unsubP?.(); S.pgid = S.gid; S.online = new Set([S.user.id]);
+    unsubP = S.gid ? api.presence(S.gid, S.user.id, set => { S.online = set; live(); }) : null;
+  }
+  render();
+}
+function freeRuns() {                       // stretches where NOBODY in the group has an active slot (checked per 15 min)
+  const runs = [];
+  for (let d = 0; d < 7; d++) {
+    let st = null;
+    for (let h = H0; h <= H1; h += STEP) {
+      const free = h < H1 && S.members.length && !S.blocks.some(b => on(b) && b.day === d && b.start_h <= h && b.end_h > h);
+      if (free && st === null) st = h;
+      if (!free && st !== null) { if (h - st >= MINFREE) runs.push({ d, s: st, n: h - st }); st = null; }
+    }
+  }
+  return runs;
+}
+function weekDates() {
+  const t = new Date(), m = new Date(t); m.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+  return DAYS.map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return x; });
+}
+function render() {
+  const root = $("#root");
+  if (!S.user) {
+    const up = S.mode === "up";
+    root.innerHTML = `${DEMO ? '<div class="demo">Demo mode: no backend connected. Any email works; data stays in this browser.</div>' : ""}
+    <div class="ap"><section class="ap-form"><div class="brand"><span class="lg">${ico()}</span>Unitime</div>
+    <div class="ap-in"><h1>${up ? "Create your account" : "Welcome back"}</h1>
+    <p class="lead">${up ? "Sign up free and start comparing schedules with your group." : "Sign in to see when your group is free this week."}</p>
+    <div class="seg"><button data-act="mode" data-m="in" class="${up ? "" : "on"}">Sign in</button><button data-act="mode" data-m="up" class="${up ? "on" : ""}">Create account</button></div>
+    <form id="af">${up ? '<label class="f" for="nm">Display name</label><input id="nm" required maxlength="30" autocomplete="nickname" placeholder="What your friends call you">' : ""}
+    <label class="f" for="em">Email</label><input id="em" type="email" required autocomplete="email" placeholder="you@gmail.com">
+    <label class="f" for="pw">Password</label><div class="pwf"><input id="pw" type="password" required minlength="6" autocomplete="${up ? "new-password" : "current-password"}" placeholder="${up ? "At least 6 characters" : "Your password"}"><button type="button" class="eye" data-act="pw" aria-label="Show password">${eye()}</button></div>
+    <button class="cta" type="submit">${up ? "Create account" : "Sign in"}</button></form>
+    ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" role="status">${esc(S.msg.t)}</div>` : ""}</div>
+    <p class="foot">${up ? "Already have an account?" : "New to Unitime?"} <button class="lnk" data-act="mode" data-m="${up ? "in" : "up"}">${up ? "Sign in" : "Create an account"}</button></p></section>
+    <aside class="ap-photo"><img class="hero" src="${HERO}" alt="Students laughing together on a staircase">
+    <div class="fc fc1"><i class="dotg"></i><div><b>Free together</b><span>Sun · 8am–12pm · 4 hrs</span></div><em class="tag">BEST</em></div>
+    <div class="fc fc2"><div class="mw">${["M","T","W","T","F","S","S"].map((d, i) => `<span><small>${d}</small><i style="height:${[30,22,36,26,32,20,12][i]}px;background:${PAL[i % 4][1]};border-left:3px solid ${PAL[i % 4][0]}"></i></span>`).join("")}</div>
+    <div class="fcr"><div class="avs">${["Mi","Do","Fa","Yo"].map((n, i) => av(n, PAL[i])).join("")}</div><div><b>Barkada</b><span>4 members · all free Sunday</span></div></div></div>
+    <div class="cap"><h2>Find the hours your barkada has in common.</h2><p>Share your class schedule once. Unitime shows when everyone is free.</p></div></aside></div>`;
+    return;
+  }
+  const dates = weekDates(), me = S.user.id;
+  const runs = freeRuns(), best = runs.slice().sort((a, b) => b.n - a.n || a.d - b.d || a.s - b.s)[0];
+  const g = S.groups.find(x => x.id === S.gid);
+  const initial = esc(S.user.name[0].toUpperCase());
+  root.innerHTML = `${DEMO ? '<div class="demo">Demo mode: no backend connected. Data stays in this browser.</div>' : ""}
+  <div class="app">${sidebar(me)}<main class="main"><div class="bar"><div class="logo"><span class="lg">${ico("cal")}</span>Unitime</div>
+  <button class="me" data-act="out" aria-label="Sign out"><span>Sign out</span><i>${initial}</i></button></div>
+  <div class="hello"><h1>Welcome, ${esc(S.user.name.split(" ")[0])}</h1><p>Switch between your groups to compare schedules.</p></div><div class="top"><h2>${dates[0].toLocaleDateString("en", { month: "short", day: "numeric" })} – ${dates[6].toLocaleDateString("en", { month: "short", day: "numeric" })}</h2><span class="wk">Repeats weekly</span>${g ? liveChip() : ""}
+  ${g ? '<button class="cta" data-act="add">+ Add class / busy time</button>' : ""}</div>
+  <div class="tabs">${S.groups.map(x => `<button class="tab ${x.id === S.gid ? "on" : ""}" data-act="grp" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<button class="tab" data-act="newg" aria-label="Create or join a group">+</button></div>
+  <div class="card">${!g ? `<div class="empty"><img src="${HERO}" alt="Friends laughing together"><div><h3>Start your barkada</h3><p>Create a group, or join a friend’s with an invite code. Everyone’s free hours will show up here.</p><button class="cta" data-act="newg">Create or join a group</button></div></div>` : `<div id="cal">${calHTML()}</div>`}</div>
+  <div id="bp">${bestHTML(best)}</div>
+  ${g ? `<p class="invite">Invite friends with code <code>${esc(g.invite_code)}</code> · ${S.members.length} member${S.members.length > 1 ? "s" : ""}</p>` : ""}
+  ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(runs)}</div>
+  <dialog id="dAdd"><form method="dialog" id="fAdd"><h3>Add busy time</h3><label class="f" for="bt">What is it?</label><input id="bt" required maxlength="40" placeholder="e.g. Calculus">
+  <div class="two"><div><label class="f" for="bd">Day</label><select id="bd">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
+  <div></div><div><label class="f" for="bs">From</label><select id="bs">${hourOpts(H0, H1 - STEP)}</select></div><div><label class="f" for="be">To</label><select id="be">${hourOpts(H0 + STEP, H1, H0 + 2)}</select></div></div>
+  <div class="acts"><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
+  <dialog id="dEdit"><form method="dialog" id="fEdit"><h3>Edit slot</h3><label class="f" for="et">What is it?</label><input id="et" required maxlength="40">
+  <div class="two"><div><label class="f" for="ed">Day</label><select id="ed">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
+  <div></div><div><label class="f" for="es">From</label><select id="es">${hourOpts(H0, H1 - STEP)}</select></div><div><label class="f" for="ee">To</label><select id="ee">${hourOpts(H0 + STEP, H1)}</select></div></div>
+  <label class="sw"><input type="checkbox" id="eo"><span><b>Counts as busy</b><small>Turn off to skip this slot (e.g. class cancelled). It stays here so you can turn it back on.</small></span></label>
+  <p id="eerr" class="msg err" role="alert" hidden></p>
+  <div class="acts"><button class="cta ghost" type="button" data-act="delb">Delete</button><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
+  <dialog id="dGrp"><h3>Groups</h3><form id="fNew"><label class="f" for="gn">Create a group</label><input id="gn" required maxlength="30" placeholder="e.g. Thesis Squad"><button class="cta" style="width:100%;margin-top:10px" type="submit">Create</button></form>
+  <form id="fJoin"><label class="f" for="gc">Or join with an invite code</label><input id="gc" required maxlength="12"><button class="cta ghost" style="width:100%;margin-top:10px;min-height:44px" type="submit">Join</button></form>
+  <div class="acts"><button class="cta ghost" type="button" data-act="close">Close</button></div></dialog>`;
+}
+const DN = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], av = (n, c) => `<span class="av" style="background:${c[1]};color:${c[2]}">${esc(n.slice(0, 2))}</span>`;
+function sidebar(me) {
+  const seen = new Map();   // "connected users": everyone who shares a group with me
+  S.groups.forEach(g => (S.all[g.id] || []).forEach(m => { if (m.id !== me && !seen.has(m.id)) seen.set(m.id, { ...m, gid: g.id }); }));
+  return `<aside class="side"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
+  <div class="sl">Groups</div>${S.groups.map((g, i) => `<button class="gi ${g.id === S.gid ? "on" : ""}" data-act="grp" data-id="${g.id}">${av(g.name, PAL[i % 4])}<span>${esc(g.name)}<small>${(S.all[g.id] || []).length} members</small></span></button>`).join("")}
+  <button class="gi" data-act="newg"><span class="av ic">+</span><span>New or join</span></button>
+  <div class="sl">Friends</div>${[...seen.values()].map((m, i) => `<button class="gi" data-act="chat" data-id="${m.id}" data-gid="${m.gid}" aria-label="Chat with ${esc(m.name)}">${av(m.name, PAL[(i + 1) % 4])}<span>${esc(m.name)}</span>${S.unread[m.id] ? `<span class="dot">${S.unread[m.id]}</span>` : ""}</button>`).join("") || '<p class="hint">Friends in your groups show up here.</p>'}</aside>`;
+}
+function rightPanel(runs) {
+  if (!S.gid) return '<aside class="right"></aside>';
+  const list = runs.slice().sort((a, b) => b.n - a.n || a.d - b.d || a.s - b.s), tot = list.reduce((t, r) => t + r.n, 0);
+  const lab = r => `${DN[r.d]} · ${fmt(r.s)}–${fmt(r.s + r.n)}`;
+  return `<aside class="right" id="rp"><h2>Free together</h2><p>${dur(tot)} this week, all ${S.members.length} of you</p>
+  ${list.slice(0, 5).map((r, i) => `<div class="slot ${i ? "" : "best"}"><div><b>${lab(r)}</b><span>${dur(r.n)}</span></div>${i ? "" : '<span class="tag">BEST</span>'}</div>`).join("") || '<p style="margin-top:12px">No shared free time yet.</p>'}
+  ${list.length > 5 ? `<p class="more">+ ${list.length - 5} more slots</p>` : ""}
+  ${list.length ? `<button class="btn" data-act="propose" data-t="${esc(`Hey! Everyone's free ${lab(list[0])} this week. Want to hang out? (via Unitime)`)}">Propose a hangout</button>` : ""}</aside>`;
+}
+const hourOpts = (a, b, sel) => Array.from({ length: Math.round((b - a) / STEP) + 1 }, (_, i) => { const v = a + i * STEP; return `<option value="${v}" ${v === (sel ?? a) ? "selected" : ""}>${fmt(v)}</option>`; }).join("");
+const eye = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c0 1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
+
+/* ===== Live schedule editing ===== */
+const EYE = `<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2.42 12.713c-.136-.215-.204-.323-.242-.49a1.173 1.173 0 0 1 0-.446c.038-.167.106-.274.242-.49C3.546 9.505 6.895 5 12 5s8.455 4.505 9.58 6.287c.137.215.205.323.243.49.029.125.029.322 0 .446-.038.167-.106.274-.242.49C20.455 14.495 17.105 19 12 19c-5.106 0-8.455-4.505-9.58-6.287Z"></path><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"></path></svg>`, EYE_OFF = `<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10.743 5.092C11.149 5.032 11.569 5 12 5c5.105 0 8.455 4.505 9.58 6.287.137.215.205.323.243.49a1.16 1.16 0 0 1 0 .447c-.038.166-.107.274-.244.492-.3.474-.757 1.141-1.363 1.865M6.724 6.715c-2.162 1.467-3.63 3.504-4.303 4.57-.137.217-.205.325-.243.492a1.173 1.173 0 0 0 0 .446c.038.167.106.274.242.49C3.546 14.495 6.895 19 12 19c2.059 0 3.832-.732 5.289-1.723M3 3l18 18M9.88 9.879a3 3 0 1 0 4.243 4.243"></path></svg>`;
+const colOf = id => PAL[Math.max(0, S.members.findIndex(m => m.id === id)) % 4];
+const on = b => b.enabled !== false;                       // switched-off slots don't count as busy
+const same = (a, b) => String(a) === String(b);
+const findB = id => S.blocks.find(b => same(b.id, id));
+const mine = () => S.blocks.filter(b => b.user_id === S.user.id);
+const pick = b => [b.title, b.day, b.start_h, b.end_h, on(b)].join("|");
+const liveChip = () => `<span id="lv" class="live-chip ${S.live ? "on" : ""}" role="status">${S.live ? "Live" : "Connecting…"}</span>`;
+const bestHTML = best => best ? `<div class="fp mfp"><div><b>${DN[best.d]} ${fmt(best.s)}–${fmt(best.s + best.n)}</b><span>Longest time everyone is free</span></div><span class="tag">Best</span></div>` : "";
+// how far one of my slots can stretch before touching another of my active slots
+function bounds(b) {
+  let lo = H0, hi = H1;
+  if (on(b)) mine().forEach(o => { if (same(o.id, b.id) || o.day !== b.day || !on(o)) return; if (o.end_h <= b.start_h) lo = Math.max(lo, o.end_h); if (o.start_h >= b.end_h) hi = Math.min(hi, o.start_h); });
+  return { lo, hi };
+}
+const clash = (day, s, e, ignore) => mine().some(o => on(o) && o.day === day && !same(o.id, ignore) && o.start_h < e && o.end_h > s);
+
+function calHTML() {
+  const me = S.user.id, dates = weekDates(), today = new Date().getDate(), runs = freeRuns(), mineView = S.who === me;
+  const pills = S.members.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
+  const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc msgb" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">💬 Message ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
+  const blk = b => {
+    const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = `${fmt(b.start_h)}–${fmt(b.end_h)}`;
+    const st = `--s:${b.start_h - H0};--n:${b.end_h - b.start_h};--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`;
+    if (b.user_id === S.who && b.user_id !== me) return off ? "" : `<div class="b hi ro${fl}" style="${st}" title="${esc(b.title)} ${tm}">${esc(b.title)}</div>`;
+    if (b.user_id === S.who) {
+      const bd = bounds(b), t = esc(b.title);
+      return `<div class="b hi own${off ? " off" : ""}${b.end_h - b.start_h <= 0.5 ? " sm" : ""}${fl}" style="${st}">
+        <span class="rz rt" data-edge="t" data-id="${b.id}" role="slider" tabindex="0" aria-label="Start time of ${t}" aria-valuemin="${bd.lo}" aria-valuemax="${b.end_h - STEP}" aria-valuenow="${b.start_h}" aria-valuetext="${fmt(b.start_h)}"></span>
+        <button class="bt" data-act="edit" data-id="${b.id}">${t}<small class="tm">${tm}${off ? " · off" : ""}</small></button>
+        <button class="tg" data-act="tog" data-id="${b.id}" aria-pressed="${!off}" aria-label="${off ? "Switch on" : "Switch off"} ${t}">${off ? EYE_OFF : EYE}</button>
+        <span class="rz rb" data-edge="b" data-id="${b.id}" role="slider" tabindex="0" aria-label="End time of ${t}" aria-valuemin="${b.start_h + STEP}" aria-valuemax="${bd.hi}" aria-valuenow="${b.end_h}" aria-valuetext="${fmt(b.end_h)}"></span></div>`;
+    }
+    return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
+  };
+  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}</div>
+  <p class="edit-hint">${mineView ? "Drag the top or bottom edge of a slot to resize it, or drag across an empty part of a day to add one. The eye button switches a slot off for the week." : "Select <b>You</b> to edit your own schedule."}</p>
+  <div class="row">${"<div></div>" + DAYS.map((d, i) => `<div class="dh"><small>${d}</small><span class="${dates[i].getDate() === today ? "td" : ""}">${dates[i].getDate()}</span></div>`).join("")}</div>
+  <div class="row gb"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
+  ${DAYS.map((_, d) => `<div class="day${mineView ? " edit" : ""}" data-d="${d}">${S.blocks.filter(b => b.day === d).map(blk).join("")}${runs.filter(r => r.d === d).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`).join("")}</div>
+  <div class="leg"><span><i style="background:#EDF0F6;border:1px solid #C9CFDD"></i>Others (grayed out)</span><span><i style="background:#E3F8EC;border:1px dashed #2FB36F"></i>Everyone vacant</span></div>`;
+  S.flash = {};
+  return html;
+}
+// Repaint only the calendar, panels and status chip, so open dialogs and typing are never interrupted.
+function paintLive() {
+  const cal = $("#cal"); if (!cal) return;
+  cal.innerHTML = calHTML();
+  const runs = freeRuns(), rp = $("#rp"), bp = $("#bp"), lv = $("#lv");
+  if (rp) rp.outerHTML = rightPanel(runs);
+  if (bp) bp.innerHTML = bestHTML(runs.slice().sort((a, b) => b.n - a.n || a.d - b.d || a.s - b.s)[0]);
+  if (lv) lv.outerHTML = liveChip();
+}
+const live = () => { if (D) S.pend = true; else paintLive(); };   // never rebuild the DOM under someone's drag
+
+async function mutate(id, patch) {            // optimistic: show it now, tell the server, roll back if refused
+  const b = findB(id); if (!b) return; const prev = { ...b }; Object.assign(b, patch); live();
+  try { Object.assign(b, await api.updateBlock(DEMO ? +id : id, patch)); }
+  catch (e) { Object.assign(b, prev); live(); throw e; }
+}
+async function createBlock(nb) {
+  const tmp = { ...nb, id: "tmp" + Date.now(), user_id: S.user.id, enabled: true }; S.blocks.push(tmp); S.who = S.user.id; live();
+  try {
+    const row = await api.addBlock({ ...nb, enabled: true }), i = S.blocks.indexOf(tmp);
+    if (S.blocks.some(b => same(b.id, row.id))) S.blocks.splice(i, 1); else S.blocks[i] = row;   // the Realtime echo may have arrived first
+    live(); return row;
+  } catch (e) { S.blocks.splice(S.blocks.indexOf(tmp), 1); live(); throw e; }
+}
+async function removeBlock(id) {
+  const i = S.blocks.findIndex(b => same(b.id, id)); if (i < 0) return; const [b] = S.blocks.splice(i, 1); live();
+  try { await api.delBlock(DEMO ? +id : id); } catch (e) { S.blocks.push(b); live(); throw e; }
+}
+function onBlockEvent(p) {                    // someone (maybe me, in another tab) changed a schedule
+  const ids = S.members.map(m => m.id);
+  if (p.eventType === "RELOAD") { api.blocks(ids).then(r => { if (!D) S.blocks = r; live(); }); return; }
+  if (p.eventType === "DELETE") { const i = S.blocks.findIndex(b => same(b.id, p.old.id)); if (i >= 0) { S.blocks.splice(i, 1); live(); } return; }
+  const r = p.new; if (!r || !ids.includes(r.user_id) || (D && same(D.id, r.id))) return;
+  const cur = findB(r.id);
+  if (cur && pick(cur) === pick(r)) return;   // echo of my own edit
+  if (cur) Object.assign(cur, r); else S.blocks.push(r);
+  if (r.user_id !== S.user.id) S.flash[r.id] = 1;
+  live();
+}
+function openEdit(id) {
+  const b = findB(id), d = $("#dEdit"); if (!b || !d) return;
+  d.dataset.id = b.id; $("#et").value = b.title; $("#ed").value = b.day; $("#es").value = b.start_h; $("#ee").value = b.end_h; $("#eo").checked = on(b); $("#eerr").hidden = true;
+  d.showModal(); $("#et").select();
+}
+
+/* ===== 5. Events ===== */
+const run = async fn => { try { S.msg = null; await fn(); } catch (e) { S.msg = { t: e.message || String(e), err: true }; render(); } };
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-act]"); if (!t) return;
+  const a = t.dataset.act, id = t.dataset.id;
+  if (a === "mode") { S.mode = t.dataset.m; S.msg = null; render(); }
+  else if (a === "out") run(async () => { unsub?.(); unsubB?.(); unsubP?.(); S.pgid = null; closeChat(); await api.signOut(); S.user = null; S.gid = null; S.mode = "in"; render(); });
+  else if (a === "grp") { S.gid = id; run(refresh); }
+  else if (a === "chat") run(() => openChat(id, t.dataset.gid));
+  else if (a === "cclose") closeChat();
+  else if (a === "pw") { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; t.setAttribute("aria-label", i.type === "password" ? "Show password" : "Hide password"); }
+  else if (a === "propose") { navigator.clipboard?.writeText(t.dataset.t).catch(() => {}); S.msg = { t: "Copied to your clipboard: " + t.dataset.t }; render(); }
+  else if (a === "who") { S.who = id; paintLive(); }
+  else if (a === "edit") openEdit(id);
+  else if (a === "tog") run(async () => {
+    const b = findB(id), next = !on(b);
+    if (next && clash(b.day, b.start_h, b.end_h, b.id)) throw new Error("That overlaps another slot of yours, so it can’t be switched on.");
+    await mutate(id, { enabled: next });
+  });
+  else if (a === "delb") run(async () => { const d = $("#dEdit"); await removeBlock(d.dataset.id); d.close(); });
+  else if (a === "add") $("#dAdd").showModal();
+  else if (a === "newg") $("#dGrp").showModal();
+  else if (a === "close") t.closest("dialog").close();
+});
+document.addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target.id;
+  if (f === "af") run(async () => {
+    const em = $("#em").value.trim(), pw = $("#pw").value;
+    if (S.mode === "up") {
+      const r = await api.signUp($("#nm").value.trim(), em, pw);
+      if (!DEMO && !r.session) { S.msg = { t: `Almost there! We sent a confirmation link to ${em}. Open it, then sign in.` }; S.mode = "in"; return render(); }
+    } else await api.signIn(em, pw);
+    await boot();
+  });
+  if (f === "fAdd") run(async () => {
+    const s = +$("#bs").value, en = +$("#be").value, day = +$("#bd").value;
+    if (en <= s) throw new Error("End time must be after the start time.");
+    if (clash(day, s, en)) throw new Error("That overlaps another slot of yours.");
+    await createBlock({ title: $("#bt").value.trim(), day, start_h: s, end_h: en });
+    $("#dAdd").close();
+  });
+  if (f === "fEdit") (async () => {
+    const d = $("#dEdit"), id = d.dataset.id, s = +$("#es").value, en = +$("#ee").value, day = +$("#ed").value, enabled = $("#eo").checked, err = $("#eerr");
+    err.hidden = true;
+    try {
+      if (en <= s) throw new Error("End time must be after the start time.");
+      if (enabled && clash(day, s, en, id)) throw new Error("That overlaps another slot of yours. Switch that one off or pick another time.");
+      await mutate(id, { title: $("#et").value.trim(), day, start_h: s, end_h: en, enabled }); d.close();
+    } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }
+  })();
+  if (f === "fChat") run(async () => {
+    const i = $("#cm"), body = i.value.trim(); if (!body || !C.peer) return;
+    i.value = ""; const m = await api.send(C.peer.id, body); C.msgs.push(m); paintMsgs();
+  });
+  if (f === "fNew") run(async () => { S.gid = await api.createGroup($("#gn").value.trim()); $("#dGrp").close(); await refresh(); });
+  if (f === "fJoin") run(async () => { S.gid = await api.joinGroup($("#gc").value); $("#dGrp").close(); await refresh(); });
+});
+
+/* Drag to resize (handles) or to add (drag across an empty day). Snaps to 15 minutes. */
+const snap = x => Math.round(x / STEP) * STEP;
+const span = (a, b) => `${fmt(a)}–${fmt(b)} · ${dur(b - a)}`;
+let tip = null;                                   // little label that follows the pointer while dragging
+function showTip(e, text) {
+  if (!tip) { tip = document.createElement("div"); tip.className = "tip"; document.body.appendChild(tip); }
+  tip.textContent = text; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY - 36 + "px";
+}
+const hideTip = () => { tip?.remove(); tip = null; };
+const cellAt = (d, y) => Math.min(H1 - STEP, Math.max(H0, H0 + Math.floor((y - d.r.top) / d.hh / STEP) * STEP));
+document.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || !S.user) return;
+  const rz = e.target.closest?.(".rz");
+  if (rz) {
+    const b = findB(rz.dataset.id); if (!b) return;
+    const el = rz.closest(".b"), hh = el.parentElement.getBoundingClientRect().height / (H1 - H0), { lo, hi } = bounds(b);
+    D = { k: "rz", id: b.id, edge: rz.dataset.edge, y0: e.clientY, hh, s: b.start_h, e: b.end_h, ns: b.start_h, ne: b.end_h, el, lo, hi };
+    el.classList.add("dragging"); showTip(e, span(b.start_h, b.end_h));
+    rz.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
+  const day = e.target.closest?.(".day.edit");
+  if (day && !e.target.closest(".b.own")) {
+    const r = day.getBoundingClientRect(), d = +day.dataset.d, geo = { r, hh: r.height / (H1 - H0) }, h = cellAt(geo, e.clientY);
+    if (clash(d, h, h + STEP)) return;
+    let lo = H0, hi = H1;
+    mine().forEach(o => { if (!on(o) || o.day !== d) return; if (o.end_h <= h) lo = Math.max(lo, o.end_h); if (o.start_h > h) hi = Math.min(hi, o.start_h); });
+    D = { k: "new", d, day, ...geo, a: h, s: h, e: h + STEP, x0: e.clientX, y0: e.clientY, moved: false, lo, hi, el: null };
+    day.setPointerCapture(e.pointerId); if (e.pointerType === "mouse") e.preventDefault();
+  }
+});
+document.addEventListener("pointermove", e => {
+  if (!D) return;
+  if (D.k === "rz") {
+    const dh = snap((e.clientY - D.y0) / D.hh);
+    if (D.edge === "t") D.ns = Math.min(D.e - STEP, Math.max(D.lo, D.s + dh)); else D.ne = Math.max(D.s + STEP, Math.min(D.hi, D.e + dh));
+    D.el.style.setProperty("--s", D.ns - H0); D.el.style.setProperty("--n", D.ne - D.ns);
+    D.el.classList.toggle("sm", D.ne - D.ns <= 0.5);
+    const tm = D.el.querySelector(".tm"); if (tm) tm.textContent = `${fmt(D.ns)}–${fmt(D.ne)}`;
+    showTip(e, span(D.ns, D.ne));
+  } else {
+    if (!D.moved && Math.hypot(e.clientX - D.x0, e.clientY - D.y0) < 4) return;
+    D.moved = true;
+    const cur = Math.min(D.hi - STEP, Math.max(D.lo, cellAt(D, e.clientY)));
+    D.s = Math.min(D.a, cur); D.e = Math.max(D.a, cur) + STEP;
+    if (!D.el) { const c = colOf(S.user.id); D.el = document.createElement("div"); D.el.className = "b new"; D.el.style.cssText = `--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`; D.day.appendChild(D.el); }
+    D.el.style.setProperty("--s", D.s - H0); D.el.style.setProperty("--n", D.e - D.s); D.el.textContent = D.e - D.s > 0.5 ? `${fmt(D.s)}–${fmt(D.e)}` : "";
+    showTip(e, span(D.s, D.e));
+  }
+});
+async function endDrag(cancel) {
+  if (!D) return; const d = D; D = null; S.pend = false; hideTip();
+  if (d.k === "new") d.el?.remove();
+  try {
+    if (d.k === "rz" && !cancel && (d.ns !== d.s || d.ne !== d.e)) await mutate(d.id, { start_h: d.ns, end_h: d.ne });
+    else if (d.k === "new" && !cancel && d.moved) { const row = await createBlock({ title: "New slot", day: d.d, start_h: d.s, end_h: d.e }); openEdit(row.id); }
+  } catch (err) { S.msg = { t: err.message || String(err), err: true }; render(); return; }
+  paintLive();                                  // also applies anything that arrived mid-drag
+}
+document.addEventListener("pointerup", () => endDrag(false));
+document.addEventListener("pointercancel", () => endDrag(true));
+document.addEventListener("keydown", e => {      // handles are keyboard sliders: Up/Down moves an edge 15 min (Shift = 1 hour)
+  const rz = e.target.closest?.(".rz"); if (!rz || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+  e.preventDefault(); const b = findB(rz.dataset.id); if (!b) return;
+  const { lo, hi } = bounds(b), step = e.shiftKey ? 1 : STEP, dir = (e.key === "ArrowUp" ? -1 : 1) * step, edge = rz.dataset.edge, id = b.id;
+  const patch = edge === "t" ? { start_h: Math.min(b.end_h - STEP, Math.max(lo, b.start_h + dir)) } : { end_h: Math.max(b.start_h + STEP, Math.min(hi, b.end_h + dir)) };
+  const p = mutate(id, patch); $(`.rz[data-id="${id}"][data-edge="${edge}"]`)?.focus(); run(() => p);
+});
+
+/* ===== Chat ===== */
+const personName = id => Object.values(S.all).flat().find(m => m.id === id)?.name || "Friend";
+async function openChat(id, gid) {
+  if (gid && gid !== S.gid) { S.gid = gid; await refresh(); }
+  S.who = id; S.unread[id] = 0; render();
+  C.peer = { id, name: personName(id) }; C.msgs = await api.messages(id);
+  let el = $("#chat"); if (!el) { el = document.createElement("div"); el.id = "chat"; document.body.appendChild(el); }
+  el.innerHTML = `<section class="chat" role="dialog" aria-label="Chat with ${esc(C.peer.name)}"><header>${av(C.peer.name, PAL[0])}<b>${esc(C.peer.name)}</b><button class="x" data-act="cclose" aria-label="Close chat">×</button></header>
+  <div id="cl" class="cl" aria-live="polite"></div><form id="fChat"><input id="cm" maxlength="1000" required autocomplete="off" aria-label="Message" placeholder="Message ${esc(C.peer.name)}"><button class="cta" type="submit">Send</button></form></section>`;
+  paintMsgs(); $("#cm").focus();
+}
+function paintMsgs() {
+  const l = $("#cl"); if (!l) return;
+  l.innerHTML = C.msgs.length ? C.msgs.map(m => `<div class="m ${m.sender === S.user.id ? "me" : "them"}">${esc(m.body)}<small>${new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>`).join("") : '<p class="hint">Say hi and plan something.</p>';
+  l.scrollTop = l.scrollHeight;
+}
+function closeChat() { C.peer = null; $("#chat")?.remove(); }
+function onIncoming(m) {
+  if (C.peer && m.sender === C.peer.id) { C.msgs.push(m); paintMsgs(); }
+  else { S.unread[m.sender] = (S.unread[m.sender] || 0) + 1; render(); }
+}
+
+async function boot() {
+  S.user = await api.session();
+  if (S.user) {
+    S.who = S.user.id; await refresh(); unsub?.(); unsub = api.subscribe(onIncoming);
+    unsubB?.(); unsubB = api.subscribeBlocks(onBlockEvent, st => { S.live = st === "SUBSCRIBED"; paintLive(); });
+  } else render();
+}
+if (!DEMO) sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { S.user = null; render(); } });
+run(boot);
