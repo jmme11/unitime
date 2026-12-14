@@ -14,7 +14,7 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, wk: 0, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
 const C = { peer: null, msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
 const HERO = "/img/students.jpg";
@@ -55,10 +55,13 @@ function freeRuns() {                       // stretches where NOBODY in the gro
   return runs;
 }
 function weekDates() {
-  const t = new Date(), m = new Date(t);
-  m.setDate(t.getDate() - ((t.getDay() + 6) % 7) + S.wk * 7);
+  const t = new Date(), m = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  if (S.dayOff === 0) m.setDate(m.getDate() - ((m.getDay() + 6) % 7));   // default: current Mon–Sun week
+  else m.setDate(m.getDate() + S.dayOff);                                // shifted by days or anchored to picked date
   return DAYS.map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return x; });
 }
+const dowOf = date => (date.getDay() + 6) % 7;                           // 0=MON .. 6=SUN
+
 function render() {
   const root = $("#root");
   if (!S.user) {
@@ -88,7 +91,7 @@ function render() {
   root.innerHTML = `${DEMO ? '<div class="demo">Demo mode: no backend connected. Data stays in this browser.</div>' : ""}
   <div class="app">${sidebar(me)}<main class="main"><div class="bar"><div class="logo"><span class="lg">${ico("cal")}</span>Unitime</div>
   <button class="me" data-act="out" aria-label="Sign out"><span>Sign out</span><i>${initial}</i></button></div>
-  <div class="hello"><h1>Welcome, ${esc(S.user.name.split(" ")[0])}</h1><p>Switch between your groups to compare schedules.</p></div><div class="top"><button type="button" class="dt-btn" data-act="pickwk" title="Pick a week">${dates[0].toLocaleDateString("en", { month: "short", day: "numeric" })} – ${dates[6].toLocaleDateString("en", { month: "short", day: "numeric" })}<input type="date" id="wkPick" aria-label="Choose a date in the week"></button>${S.wk !== 0 ? '<button type="button" class="wkb-now" data-act="wknow">Today</button>' : ""}<span class="wk">Repeats weekly</span>${g ? liveChip() : ""}
+  <div class="hello"><h1>Welcome, ${esc(S.user.name.split(" ")[0])}</h1><p>Switch between your groups to compare schedules.</p></div><div class="top"><button type="button" class="dt-btn" data-act="pickwk" title="Pick a starting date">${dates[0].toLocaleDateString("en", { month: "short", day: "numeric" })} – ${dates[6].toLocaleDateString("en", { month: "short", day: "numeric" })}<input type="date" id="wkPick" aria-label="Choose starting date"></button>${S.dayOff !== 0 ? '<button type="button" class="wkb-now" data-act="wknow">Today</button>' : ""}<span class="wk">Repeats weekly</span>${g ? liveChip() : ""}
   ${g ? '<button class="cta" data-act="add">+ Add class / busy time</button>' : ""}</div>
   <div class="tabs">${S.groups.map(x => `<button class="tab ${x.id === S.gid ? "on" : ""}" data-act="grp" data-id="${x.id}">${esc(x.name)}</button>`).join("")}<button class="tab" data-act="newg" aria-label="Create or join a group">+</button></div>
   <div class="card">${!g ? `<div class="empty"><img src="${HERO}" alt="Friends laughing together"><div><h3>Start your barkada</h3><p>Create a group, or join a friend’s with an invite code. Everyone’s free hours will show up here.</p><button class="cta" data-act="newg">Create or join a group</button></div></div>` : `<div id="cal">${calHTML()}</div>`}</div>
@@ -201,9 +204,15 @@ function calHTML() {
   };
   const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}${toggle24}</div>
   <p class="edit-hint">${mineView ? "Drag the top or bottom edge of a slot to resize it, or drag across an empty part of a day to add one. The eye button switches a slot off for the week." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
-  <div class="row dh-row"><div class="wk-nav"><button type="button" class="wkb" data-act="wk" data-d="-1" aria-label="Previous week">‹</button></div>${DAYS.map((d, i) => `<div class="dh"><small>${d}</small><span class="${dates[i].toDateString() === todayStr ? "td" : ""}">${dates[i].getDate()}</span>${i === 6 ? '<button type="button" class="wkb wkb-r" data-act="wk" data-d="1" aria-label="Next week">›</button>' : ""}</div>`).join("")}</div>
+  <div class="row dh-row"><div class="wk-nav"><button type="button" class="wkb" data-act="day" data-d="-1" aria-label="Previous day">‹</button></div>${dates.map((dt, i) => {
+    const dow = dowOf(dt);
+    return `<div class="dh"><small>${DAYS[dow]}</small><span class="${dt.toDateString() === todayStr ? "td" : ""}">${dt.getDate()}</span>${i === 6 ? '<button type="button" class="wkb wkb-r" data-act="day" data-d="1" aria-label="Next day">›</button>' : ""}</div>`;
+  }).join("")}</div>
   <div class="row gb" style="--rows:${H1 - H0}"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
-  ${DAYS.map((_, d) => `<div class="day${mineView ? " edit" : ""}" data-d="${d}">${S.blocks.filter(b => b.day === d).map(blk).join("")}${runs.filter(r => r.d === d).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`).join("")}</div>
+  ${dates.map(dt => {
+    const d = dowOf(dt);
+    return `<div class="day${mineView ? " edit" : ""}" data-d="${d}">${S.blocks.filter(b => b.day === d).map(blk).join("")}${runs.filter(r => r.d === d).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`;
+  }).join("")}</div>
   <div class="leg"><span><i style="background:#EDF0F6;border:1px solid #C9CFDD"></i>Others (grayed out)</span><span><i style="background:#E3F8EC;border:1px dashed #2FB36F"></i>Everyone vacant</span></div>`;
   S.flash = {};
   return html;
@@ -267,8 +276,14 @@ document.addEventListener("click", e => {
   else if (a === "propose") { navigator.clipboard?.writeText(t.dataset.t).catch(() => {}); S.msg = { t: "Copied to your clipboard: " + t.dataset.t }; render(); }
   else if (a === "who") { S.who = id; paintLive(); }
   else if (a === "tog24") { S.full24 = !S.full24; paintLive(); }
-  else if (a === "wk") { S.wk += +t.dataset.d; render(); }
-  else if (a === "wknow") { S.wk = 0; render(); }
+  else if (a === "day") {
+    const first = weekDates()[0], today = new Date(), base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    first.setDate(first.getDate() + +t.dataset.d);
+    const diff = Math.round((first - base) / 864e5);
+    S.dayOff = diff === -((base.getDay() + 6) % 7) ? 0 : diff;
+    render();
+  }
+  else if (a === "wknow") { S.dayOff = 0; render(); }
   else if (a === "pickwk") { const inp = $("#wkPick"); if (inp?.showPicker) inp.showPicker(); else inp?.focus(); }
   else if (a === "edit") openEdit(id);
   else if (a === "tog") run(async () => {
@@ -287,8 +302,9 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   if (e.target.id !== "wkPick" || !e.target.value) return;
   const picked = new Date(e.target.value + "T00:00:00");
-  const monOf = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-  S.wk = Math.round((monOf(picked) - monOf(new Date())) / (7 * 864e5));
+  const today = new Date(), base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const diff = Math.round((picked - base) / 864e5);
+  S.dayOff = diff === -((base.getDay() + 6) % 7) ? 0 : diff;
   render();
 });
 document.addEventListener("submit", e => {
