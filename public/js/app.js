@@ -319,6 +319,17 @@ document.addEventListener("pointermove", e => {
     showTip(e, span(D.s, D.e));
   }
 });
+let hg = null;   // the faint "you are here" highlight
+document.addEventListener("pointermove", e => {
+  if (D || e.pointerType !== "mouse") return;
+  const day = e.target.closest?.(".day.edit");
+  if (!day || e.target.closest(".b.own")) { hg?.remove(); hg = null; return; }
+  const r = day.getBoundingClientRect(), h = cellAt({ r, hh: r.height / (H1 - H0) }, e.clientY);
+  if (!hg) { hg = document.createElement("div"); hg.className = "hg"; }
+  if (hg.parentElement !== day) day.appendChild(hg);
+  hg.style.setProperty("--s", h - H0);
+  hg.dataset.t = fmt(h);
+});
 async function endDrag(cancel) {
   if (!D) return; const d = D; D = null; S.pend = false; hideTip();
   if (d.k === "new") d.el?.remove();
