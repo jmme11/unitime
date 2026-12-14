@@ -1,9 +1,6 @@
 :root {
   --u: 44px;
-<<<<<<< HEAD
   --rows: 15;
-=======
->>>>>>> fa253a0cb3e94f81d2e803fbe2ad51449a41134f
   --ink: #1F2433;
   --mut: #6B7285;
   --ind: #4F5FE0
@@ -214,7 +211,7 @@ select {
 
 .row {
   display: grid;
-  grid-template-columns: 30px repeat(7, 1fr)
+  grid-template-columns: 44px repeat(7, 1fr)
 }
 
 .dh {
@@ -262,11 +259,7 @@ select {
 
 .day {
   position: relative;
-<<<<<<< HEAD
   height: calc(var(--u)*var(--rows, 15));
-=======
-  height: calc(var(--u)*9);
->>>>>>> fa253a0cb3e94f81d2e803fbe2ad51449a41134f
   margin: 0 1px;
   border-left: 1px solid #EEF1F7
 }
@@ -1422,7 +1415,168 @@ dialog h3 {
   .b.own {
     transition: none
   }
-<<<<<<< HEAD
+}
+
+.times span { 
+  font-size: 11px; 
+  font-weight: 600; 
+  color: #4A5168; 
+  transform: translateY(-7px) 
+}
+
+.b, .free { 
+  font-size: 11px 
+}
+
+.b.own .bt small, .b .tm { 
+  white-space: nowrap 
+}
+@media (min-width: 700px) { .b, .free { font-size: 12px } }
+
+/* hover polish: only for devices with a real mouse */
+@media (hover: hover) {
+  .b.own:hover { box-shadow: 0 4px 12px -4px rgba(31,36,51,.35) }
+  .b.own .tg { opacity: 0; transition: opacity .15s }
+  .b.own:hover .tg, .b.own .tg:focus-visible, .b.off .tg { opacity: 1 }
+  .day.edit:hover { background-color: rgba(79,95,224,.03) }
+  .rz { height: min(14px, 34%) }
+  .rz:hover::after { opacity: 1; height: 4px }
+}
+
+/* short slots: show the time next to the title instead of hiding it */
+.b.own.sm .bt small { display: inline; margin-left: 4px }
+
+.hg { 
+  position: absolute; 
+  left: 2px; 
+  right: 2px; 
+  top: calc(var(--s) * var(--u)); 
+  height: calc(var(--u) / 4);
+  background: rgba(79,95,224,.12); 
+  border-radius: 4px; 
+  pointer-events: none 
+}
+
+.hg::after { 
+  content: attr(data-t); 
+  position: absolute; 
+  left: 4px; top: 50%; 
+  transform: translateY(-50%);
+  font-size: 10px; 
+  font-weight: 700; 
+  color: #3E4DD0 
+}
+
+/* ---------- hover: clear but still tidy ---------- */
+
+/* Smooth changes for everything clickable */
+.pc,
+.gi,
+.tab,
+.me,
+.cta,
+.btn,
+.lnk,
+.eye,
+.wkb,
+.seg button {
+  transition: background-color .15s, color .15s, box-shadow .15s, transform .1s;
+}
+
+/* Little "press" feel when clicking */
+.cta:active,
+.btn:active {
+  transform: scale(.98);
+}
+
+/* Only for devices with a real mouse */
+@media (hover: hover) {
+
+  /* Names at the top:
+     a ring in THAT person's own color */
+  .pc:not(.on):hover {
+    background: var(--bg);
+    color: var(--tx);
+    box-shadow: inset 0 0 0 1.5px var(--c);
+  }
+
+  /* Sidebar groups and friends: indigo outline + light fill */
+  .gi:not(.on):hover {
+    background: #F3F5FF;
+    box-shadow: inset 0 0 0 1.5px #C5CCF5;
+  }
+
+  /* Group tabs: indigo line on top, like the selected tab */
+  .tab:not(.on):hover {
+    background: #fff;
+    color: var(--ink);
+    box-shadow: inset 0 3px 0 #C5CCF5;
+  }
+
+  /* Sign in / Create account switch */
+  .seg button:not(.on):hover {
+    background: rgba(255, 255, 255, .6);
+    color: var(--ink);
+  }
+
+  /* Sign out: ring around the circle and indigo text */
+  .me:hover span {
+    color: var(--ind);
+  }
+
+  .me:hover i {
+    box-shadow: 0 0 0 3px #C5CCF5;
+  }
+
+  /* Solid blue buttons turn a darker blue */
+  .cta:hover,
+  .btn:hover {
+    background: #3B49C9;
+  }
+
+  /* The "Message Mika" button */
+  .pc.msgb:hover {
+    background: #3B49C9;
+    color: #fff;
+    box-shadow: none;
+  }
+
+  /* Light blue buttons turn solid blue with white text */
+  .cta.ghost:hover {
+    background: var(--ind);
+    color: #fff;
+  }
+
+  /* Week arrows, if you added them */
+  .wkb:hover {
+    background: var(--ind);
+    color: #fff;
+  }
+
+  /* Text links */
+  .lnk:hover {
+    text-decoration: underline;
+  }
+
+  .eye:hover,
+  .chat .x:hover {
+    color: var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc,
+  .gi,
+  .tab,
+  .me,
+  .cta,
+  .btn,
+  .lnk,
+  .eye,
+  .wkb,
+  .seg button {
+    transition: none;
+  }
 }
 
 /* button color animations */
@@ -1591,6 +1745,4 @@ button,
 #dFriend {
   max-height: 86vh;
   overflow: auto
-=======
->>>>>>> fa253a0cb3e94f81d2e803fbe2ad51449a41134f
 }

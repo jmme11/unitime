@@ -7,7 +7,12 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">"
 const STEP = 0.25, MINFREE = 0.5;   // slots snap to 15 minutes; free gaps under 30 minutes aren't worth showing
 const fmt = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (hh < 12 ? "am" : "pm"); };
 const dur = n => { const h = Math.floor(n), m = Math.round((n - h) * 60); return [h ? `${h} hr${h > 1 ? "s" : ""}` : "", m ? `${m} min` : ""].filter(Boolean).join(" "); };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const fmtR = (a, b) => {
+  const ap = h => Math.floor(h) < 12 ? "am" : "pm";
+  const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
+  return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
+};
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false };
 const C = { peer: null, msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
 const HERO = "/img/students.jpg";
@@ -163,14 +168,14 @@ function calHTML() {
   const pills = S.members.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
   const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc msgb" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">💬 Message ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
   const blk = b => {
-    const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = `${fmt(b.start_h)}–${fmt(b.end_h)}`;
+    const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h)
     const st = `--s:${b.start_h - H0};--n:${b.end_h - b.start_h};--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`;
     if (b.user_id === S.who && b.user_id !== me) return off ? "" : `<div class="b hi ro${fl}" style="${st}" title="${esc(b.title)} ${tm}">${esc(b.title)}</div>`;
     if (b.user_id === S.who) {
       const bd = bounds(b), t = esc(b.title);
       return `<div class="b hi own${off ? " off" : ""}${b.end_h - b.start_h <= 0.5 ? " sm" : ""}${fl}" style="${st}">
         <span class="rz rt" data-edge="t" data-id="${b.id}" role="slider" tabindex="0" aria-label="Start time of ${t}" aria-valuemin="${bd.lo}" aria-valuemax="${b.end_h - STEP}" aria-valuenow="${b.start_h}" aria-valuetext="${fmt(b.start_h)}"></span>
-        <button class="bt" data-act="edit" data-id="${b.id}">${t}<small class="tm">${tm}${off ? " · off" : ""}</small></button>
+        <button class="bt" data-act="edit" data-id="${b.id}" title="${t} ${tm}">${t}<small class="tm">${tm}${off ? " · off" : ""}</small></button>
         <button class="tg" data-act="tog" data-id="${b.id}" aria-pressed="${!off}" aria-label="${off ? "Switch on" : "Switch off"} ${t}">${off ? EYE_OFF : EYE}</button>
         <span class="rz rb" data-edge="b" data-id="${b.id}" role="slider" tabindex="0" aria-label="End time of ${t}" aria-valuemin="${b.start_h + STEP}" aria-valuemax="${bd.hi}" aria-valuenow="${b.end_h}" aria-valuetext="${fmt(b.end_h)}"></span></div>`;
     }
@@ -299,7 +304,7 @@ document.addEventListener("submit", e => {
 
 /* Drag to resize (handles) or to add (drag across an empty day). Snaps to 15 minutes. */
 const snap = x => Math.round(x / STEP) * STEP;
-const span = (a, b) => `${fmt(a)}–${fmt(b)} · ${dur(b - a)}`;
+const span = (a, b) => `${fmtR(a, b)} · ${dur(b - a)}`;
 let tip = null;                                   // little label that follows the pointer while dragging
 function showTip(e, text) {
   if (!tip) { tip = document.createElement("div"); tip.className = "tip"; document.body.appendChild(tip); }
@@ -334,7 +339,7 @@ document.addEventListener("pointermove", e => {
     if (D.edge === "t") D.ns = Math.min(D.e - STEP, Math.max(D.lo, D.s + dh)); else D.ne = Math.max(D.s + STEP, Math.min(D.hi, D.e + dh));
     D.el.style.setProperty("--s", D.ns - H0); D.el.style.setProperty("--n", D.ne - D.ns);
     D.el.classList.toggle("sm", D.ne - D.ns <= 0.5);
-    const tm = D.el.querySelector(".tm"); if (tm) tm.textContent = `${fmt(D.ns)}–${fmt(D.ne)}`;
+    const tm = D.el.querySelector(".tm"); if (tm) tm.textContent = fmtR(D.ns, D.ne);
     showTip(e, span(D.ns, D.ne));
   } else {
     if (!D.moved && Math.hypot(e.clientX - D.x0, e.clientY - D.y0) < 4) return;
@@ -342,9 +347,20 @@ document.addEventListener("pointermove", e => {
     const cur = Math.min(D.hi - STEP, Math.max(D.lo, cellAt(D, e.clientY)));
     D.s = Math.min(D.a, cur); D.e = Math.max(D.a, cur) + STEP;
     if (!D.el) { const c = colOf(S.user.id); D.el = document.createElement("div"); D.el.className = "b new"; D.el.style.cssText = `--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`; D.day.appendChild(D.el); }
-    D.el.style.setProperty("--s", D.s - H0); D.el.style.setProperty("--n", D.e - D.s); D.el.textContent = D.e - D.s > 0.5 ? `${fmt(D.s)}–${fmt(D.e)}` : "";
+    D.el.style.setProperty("--s", D.s - H0); D.el.style.setProperty("--n", D.e - D.s); D.el.textContent = D.e - D.s > 0.5 ? fmtR(D.s, D.e) : "";
     showTip(e, span(D.s, D.e));
   }
+});
+let hg = null;   // the faint "you are here" highlight
+document.addEventListener("pointermove", e => {
+  if (D || e.pointerType !== "mouse") return;
+  const day = e.target.closest?.(".day.edit");
+  if (!day || e.target.closest(".b.own")) { hg?.remove(); hg = null; return; }
+  const r = day.getBoundingClientRect(), h = cellAt({ r, hh: r.height / (H1 - H0) }, e.clientY);
+  if (!hg) { hg = document.createElement("div"); hg.className = "hg"; }
+  if (hg.parentElement !== day) day.appendChild(hg);
+  hg.style.setProperty("--s", h - H0);
+  hg.dataset.t = fmt(h);
 });
 async function endDrag(cancel) {
   if (!D) return; const d = D; D = null; S.pend = false; hideTip();
