@@ -1,10 +1,11 @@
 import { api, sb, DEMO } from "./api.js";
+import { timeField, getT, setT } from "./timepicker.js";
 
 const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"], H0 = 6, H1 = 21;   // timetable runs 6am to 9pm
 const PAL = [["#7C5CE0","#E4DEFB","#4B2FB5"],["#F2A93B","#FDEFD2","#8A5200"],["#EF6B6B","#FDE0E0","#A62F2F"],["#2FBF9B","#D9F5EE","#0E6B54"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const STEP = 0.25, MINFREE = 0.5;   // slots snap to 15 minutes; free gaps under 30 minutes aren't worth showing
+const STEP = 0.25, MINFREE = 0.5;   // dragging snaps to 15 minutes (typed times can be any minute); free gaps under 30 minutes aren't worth showing
 const fmt = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (hh < 12 ? "am" : "pm"); };
 const dur = n => { const h = Math.floor(n), m = Math.round((n - h) * 60); return [h ? `${h} hr${h > 1 ? "s" : ""}` : "", m ? `${m} min` : ""].filter(Boolean).join(" "); };
 const fmtR = (a, b) => {
@@ -12,7 +13,7 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
 const C = { peer: null, msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
 const HERO = "/img/students.jpg";
@@ -33,14 +34,14 @@ async function refresh() {
   }
   render();
 }
-function freeRuns() {                       // stretches where NOBODY in the group has an active slot (checked per 15 min)
-  const runs = [];
+function freeRuns() {                       // stretches where NOBODY in the group has an active slot (checked per minute, so exact times count)
+  const runs = [], M = 60, bm = S.blocks.filter(on).map(b => ({ d: b.day, s: Math.round(b.start_h * M), e: Math.round(b.end_h * M) }));
   for (let d = 0; d < 7; d++) {
-    let st = null;
-    for (let h = H0; h <= H1; h += STEP) {
-      const free = h < H1 && S.members.length && !S.blocks.some(b => on(b) && b.day === d && b.start_h <= h && b.end_h > h);
-      if (free && st === null) st = h;
-      if (!free && st !== null) { if (h - st >= MINFREE) runs.push({ d, s: st, n: h - st }); st = null; }
+    const mine = bm.filter(b => b.d === d); let st = null;
+    for (let m = H0 * M; m <= H1 * M; m++) {
+      const free = m < H1 * M && S.members.length && !mine.some(b => b.s <= m && b.e > m);
+      if (free && st === null) st = m;
+      if (!free && st !== null) { if ((m - st) / M >= MINFREE) runs.push({ d, s: st / M, n: (m - st) / M }); st = null; }
     }
   }
   return runs;
@@ -87,16 +88,17 @@ function render() {
   ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(runs)}</div>
   <dialog id="dAdd"><form method="dialog" id="fAdd"><h3>Add busy time</h3><label class="f" for="bt">What is it?</label><input id="bt" required maxlength="40" placeholder="e.g. Calculus">
   <div class="two"><div><label class="f" for="bd">Day</label><select id="bd">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
-  <div></div><div><label class="f" for="bs">From</label><select id="bs">${hourOpts(H0, H1 - STEP, 8)}</select></div><div><label class="f" for="be">To</label><select id="be">${hourOpts(H0 + STEP, H1, 10)}</select></div></div>
+  <div></div><div><label class="f" for="bsh">From</label>${timeField("bs", "Start time", 8)}</div><div><label class="f" for="beh">To</label>${timeField("be", "End time", 10)}</div></div>
+  <p id="aerr" class="msg err" role="alert" hidden></p>
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
   <dialog id="dEdit"><form method="dialog" id="fEdit"><h3>Edit slot</h3><label class="f" for="et">What is it?</label><input id="et" required maxlength="40">
   <div class="two"><div><label class="f" for="ed">Day</label><select id="ed">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
-  <div></div><div><label class="f" for="es">From</label><select id="es">${hourOpts(H0, H1 - STEP)}</select></div><div><label class="f" for="ee">To</label><select id="ee">${hourOpts(H0 + STEP, H1)}</select></div></div>
+  <div></div><div><label class="f" for="esh">From</label>${timeField("es", "Start time", H0)}</div><div><label class="f" for="eeh">To</label>${timeField("ee", "End time", H0 + 1)}</div></div>
   <label class="sw"><input type="checkbox" id="eo"><span><b>Counts as busy</b><small>Turn off to skip this slot (e.g. class cancelled). It stays here so you can turn it back on.</small></span></label>
   <p id="eerr" class="msg err" role="alert" hidden></p>
   <div class="acts"><button class="cta ghost" type="button" data-act="delb">Delete</button><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
   <dialog id="dFriend">${friendDialog()}</dialog>
-  <dialog id="dGrp"><h3>Groups</h3><form id="fNew"><label class="f" for="gn" style="margin-bottom: 8px; margin-top: 5px:">Create a group</label><input id="gn" required maxlength="30" placeholder="e.g. Thesis Squad"><button class="cta" style="width:100%;margin-top:10px;margin-bottom:10px" type="submit">Create</button></form>
+  <dialog id="dGrp"><h3>Groups</h3><form id="fNew"><label class="f" for="gn" style="margin-bottom: 8px; margin-top: 5px;">Create a group</label><input id="gn" required maxlength="30" placeholder="e.g. Thesis Squad"><button class="cta" style="width:100%;margin-top:10px;margin-bottom:10px" type="submit">Create</button></form>
   <form id="fJoin"><label class="f" for="gc">Or join with an invite code</label><input id="gc" required maxlength="12" placeholder="e.g. abc123"><button class="cta ghost" style="width:100%;margin-top:10px;min-height:44px;margin-bottom: -5px" type="submit">Join</button></form>
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Close</button></div></dialog>`;
 }
@@ -120,7 +122,6 @@ function rightPanel(runs) {
   ${list.length > 5 ? `<p class="more">+ ${list.length - 5} more slots</p>` : ""}
   ${list.length ? `<button class="btn" data-act="propose" data-t="${esc(`Hey! Everyone's free ${lab(list[0])} this week. Want to hang out? (via Unitime)`)}">Propose a hangout</button>` : ""}</aside>`;
 }
-const hourOpts = (a, b, sel) => Array.from({ length: Math.round((b - a) / STEP) + 1 }, (_, i) => { const v = a + i * STEP; return `<option value="${v}" ${v === (sel ?? a) ? "selected" : ""}>${fmt(v)}</option>`; }).join("");
 const eye = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c0 1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
 
@@ -128,7 +129,7 @@ const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="curre
 function friendDialog() {
   const f = S.fr, row = (p, btns) => `<div class="fr-row">${av(p.name, PAL[0])}<span>${esc(p.name)}</span>${btns}</div>`;
   return `<h3>Add friend</h3>
-  ${f.err ? `<p class="msg err" role="alert">Friends aren’t set up on the backend yet. Run <code>supabase/005_friends.sql</code> and <code>006_friends_by_username.sql</code> in the Supabase SQL Editor.</p>` : ""}
+  ${f.err ? `<p class="msg err" role="alert">Friends aren’t set up on the backend yet. Run <code>supabase/005_friends.sql</code> and <code>supabase/006_friends_by_username.sql</code> in the Supabase SQL Editor.</p>` : ""}
   <form id="fFriend"><input id="fh" required maxlength="30" autocomplete="off" placeholder="Enter username">
   <button class="cta" style="width:100%;margin-top:10px" type="submit">Send friend request</button></form>
   <p id="ferr" class="msg" role="status" hidden></p>
@@ -161,6 +162,12 @@ function bounds(b) {
   if (on(b)) mine().forEach(o => { if (same(o.id, b.id) || o.day !== b.day || !on(o)) return; if (o.end_h <= b.start_h) lo = Math.max(lo, o.end_h); if (o.start_h >= b.end_h) hi = Math.min(hi, o.start_h); });
   return { lo, hi };
 }
+function checkTimes(s, en) {              // s / en are decimal hours from the time pickers (NaN = not a valid time)
+  if (Number.isNaN(s)) throw new Error("Enter a valid start time, like 9:05 AM.");
+  if (Number.isNaN(en)) throw new Error("Enter a valid end time, like 10:30 AM.");
+  if (s < H0 || en > H1) throw new Error(`Times must be between ${fmt(H0)} and ${fmt(H1)}.`);
+  if (en <= s) throw new Error("End time must be after the start time.");
+}
 const clash = (day, s, e, ignore) => mine().some(o => on(o) && o.day === day && !same(o.id, ignore) && o.start_h < e && o.end_h > s);
 
 function calHTML() {
@@ -168,7 +175,7 @@ function calHTML() {
   const pills = S.members.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
   const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc msgb" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">💬 Message ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
   const blk = b => {
-    const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h)
+    const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h);
     const st = `--s:${b.start_h - H0};--n:${b.end_h - b.start_h};--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`;
     if (b.user_id === S.who && b.user_id !== me) return off ? "" : `<div class="b hi ro${fl}" style="${st}" title="${esc(b.title)} ${tm}">${esc(b.title)}</div>`;
     if (b.user_id === S.who) {
@@ -231,7 +238,7 @@ function onBlockEvent(p) {                    // someone (maybe me, in another t
 }
 function openEdit(id) {
   const b = findB(id), d = $("#dEdit"); if (!b || !d) return;
-  d.dataset.id = b.id; $("#et").value = b.title; $("#ed").value = b.day; $("#es").value = b.start_h; $("#ee").value = b.end_h; $("#eo").checked = on(b); $("#eerr").hidden = true;
+  d.dataset.id = b.id; $("#et").value = b.title; $("#ed").value = b.day; setT("es", b.start_h); setT("ee", b.end_h); $("#eo").checked = on(b); $("#eerr").hidden = true;
   d.showModal(); $("#et").select();
 }
 
@@ -273,18 +280,21 @@ document.addEventListener("submit", e => {
     } else await api.signIn(em, pw);
     await boot();
   });
-  if (f === "fAdd") run(async () => {
-    const s = +$("#bs").value, en = +$("#be").value, day = +$("#bd").value;
-    if (en <= s) throw new Error("End time must be after the start time.");
-    if (clash(day, s, en)) throw new Error("That overlaps another slot of yours.");
-    await createBlock({ title: $("#bt").value.trim(), day, start_h: s, end_h: en });
-    $("#dAdd").close();
-  });
+  if (f === "fAdd") (async () => {
+    const err = $("#aerr"); err.hidden = true;
+    try {
+      const s = getT("bs"), en = getT("be"), day = +$("#bd").value;
+      checkTimes(s, en);
+      if (clash(day, s, en)) throw new Error("That overlaps another slot of yours.");
+      await createBlock({ title: $("#bt").value.trim(), day, start_h: s, end_h: en });
+      $("#dAdd").close();
+    } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }   // stays open, shows why the save failed
+  })();
   if (f === "fEdit") (async () => {
-    const d = $("#dEdit"), id = d.dataset.id, s = +$("#es").value, en = +$("#ee").value, day = +$("#ed").value, enabled = $("#eo").checked, err = $("#eerr");
+    const d = $("#dEdit"), id = d.dataset.id, s = getT("es"), en = getT("ee"), day = +$("#ed").value, enabled = $("#eo").checked, err = $("#eerr");
     err.hidden = true;
     try {
-      if (en <= s) throw new Error("End time must be after the start time.");
+      checkTimes(s, en);
       if (enabled && clash(day, s, en, id)) throw new Error("That overlaps another slot of yours. Switch that one off or pick another time.");
       await mutate(id, { title: $("#et").value.trim(), day, start_h: s, end_h: en, enabled }); d.close();
     } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }
