@@ -1,7 +1,8 @@
 import { api, sb, DEMO } from "./api.js";
 import { timeField, getT, setT } from "./timepicker.js";
 
-const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"], H0 = 6, H1 = 21;   // timetable runs 6am to 9pm
+const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"];
+let H0 = 6, H1 = 22;   // compact default: 6am to 10pm (toggles to 0–24)
 const PAL = [["#7C5CE0","#E4DEFB","#4B2FB5"],["#F2A93B","#FDEFD2","#8A5200"],["#EF6B6B","#FDE0E0","#A62F2F"],["#2FBF9B","#D9F5EE","#0E6B54"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -13,10 +14,16 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
 const C = { peer: null, msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
 const HERO = "/img/students.jpg";
+
+function syncHours() {
+  const need24 = S.full24 || S.blocks.some(b => on(b) && (b.start_h < 6 || b.end_h > 22));
+  H0 = need24 ? 0 : 6;
+  H1 = need24 ? 24 : 22;
+}
 
 /* ===== 4. App logic ===== */
 async function refresh() {
@@ -35,6 +42,7 @@ async function refresh() {
   render();
 }
 function freeRuns() {                       // stretches where NOBODY in the group has an active slot (checked per minute, so exact times count)
+  syncHours();
   const runs = [], M = 60, bm = S.blocks.filter(on).map(b => ({ d: b.day, s: Math.round(b.start_h * M), e: Math.round(b.end_h * M) }));
   for (let d = 0; d < 7; d++) {
     const mine = bm.filter(b => b.d === d); let st = null;
@@ -93,7 +101,7 @@ function render() {
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
   <dialog id="dEdit"><form method="dialog" id="fEdit"><h3>Edit slot</h3><label class="f" for="et">What is it?</label><input id="et" required maxlength="40">
   <div class="two"><div><label class="f" for="ed">Day</label><select id="ed">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
-  <div></div><div><label class="f" for="esh">From</label>${timeField("es", "Start time", H0)}</div><div><label class="f" for="eeh">To</label>${timeField("ee", "End time", H0 + 1)}</div></div>
+  <div></div><div><label class="f" for="esh">From</label>${timeField("es", "Start time", 8)}</div><div><label class="f" for="eeh">To</label>${timeField("ee", "End time", 9)}</div></div>
   <label class="sw"><input type="checkbox" id="eo"><span><b>Counts as busy</b><small>Turn off to skip this slot (e.g. class cancelled). It stays here so you can turn it back on.</small></span></label>
   <p id="eerr" class="msg err" role="alert" hidden></p>
   <div class="acts"><button class="cta ghost" type="button" data-act="delb">Delete</button><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
@@ -165,15 +173,17 @@ function bounds(b) {
 function checkTimes(s, en) {              // s / en are decimal hours from the time pickers (NaN = not a valid time)
   if (Number.isNaN(s)) throw new Error("Enter a valid start time, like 9:05 AM.");
   if (Number.isNaN(en)) throw new Error("Enter a valid end time, like 10:30 AM.");
-  if (s < H0 || en > H1) throw new Error(`Times must be between ${fmt(H0)} and ${fmt(H1)}.`);
+  if (s < 0 || en > 24) throw new Error(`Times must be between ${fmt(0)} and ${fmt(24)}.`);
   if (en <= s) throw new Error("End time must be after the start time.");
 }
 const clash = (day, s, e, ignore) => mine().some(o => on(o) && o.day === day && !same(o.id, ignore) && o.start_h < e && o.end_h > s);
 
 function calHTML() {
+  syncHours();
   const me = S.user.id, dates = weekDates(), today = new Date().getDate(), runs = freeRuns(), mineView = S.who === me;
   const pills = S.members.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
   const msgb = !mineView && S.members.some(m => m.id === S.who) ? `<button class="pc msgb" data-act="chat" data-id="${S.who}" data-gid="${S.gid}">💬 Message ${esc(S.members.find(m => m.id === S.who).name)}</button>` : "";
+  const toggle24 = `<button class="pc ${H0 === 0 ? "on" : ""}" data-act="tog24" style="--c:#4A5168;--bg:#EDF0F6;--tx:#1F2433;margin-left:auto" title="Switch between 6am–10pm and full 24-hour view">${H0 === 0 ? "24h: ON" : "24h"}</button>`;
   const blk = b => {
     const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h);
     const st = `--s:${b.start_h - H0};--n:${b.end_h - b.start_h};--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`;
@@ -188,10 +198,10 @@ function calHTML() {
     }
     return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
   };
-  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}</div>
+  const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}${toggle24}</div>
   <p class="edit-hint">${mineView ? "Drag the top or bottom edge of a slot to resize it, or drag across an empty part of a day to add one. The eye button switches a slot off for the week." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
   <div class="row">${"<div></div>" + DAYS.map((d, i) => `<div class="dh"><small>${d}</small><span class="${dates[i].getDate() === today ? "td" : ""}">${dates[i].getDate()}</span></div>`).join("")}</div>
-  <div class="row gb"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
+  <div class="row gb" style="--rows:${H1 - H0}"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
   ${DAYS.map((_, d) => `<div class="day${mineView ? " edit" : ""}" data-d="${d}">${S.blocks.filter(b => b.day === d).map(blk).join("")}${runs.filter(r => r.d === d).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`).join("")}</div>
   <div class="leg"><span><i style="background:#EDF0F6;border:1px solid #C9CFDD"></i>Others (grayed out)</span><span><i style="background:#E3F8EC;border:1px dashed #2FB36F"></i>Everyone vacant</span></div>`;
   S.flash = {};
@@ -255,6 +265,7 @@ document.addEventListener("click", e => {
   else if (a === "pw") { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; t.setAttribute("aria-label", i.type === "password" ? "Show password" : "Hide password"); }
   else if (a === "propose") { navigator.clipboard?.writeText(t.dataset.t).catch(() => {}); S.msg = { t: "Copied to your clipboard: " + t.dataset.t }; render(); }
   else if (a === "who") { S.who = id; paintLive(); }
+  else if (a === "tog24") { S.full24 = !S.full24; paintLive(); }
   else if (a === "edit") openEdit(id);
   else if (a === "tog") run(async () => {
     const b = findB(id), next = !on(b);
@@ -328,6 +339,7 @@ document.addEventListener("pointerdown", e => {
   if (rz) {
     const b = findB(rz.dataset.id); if (!b) return;
     const el = rz.closest(".b"), hh = el.parentElement.getBoundingClientRect().height / (H1 - H0), { lo, hi } = bounds(b);
+    hg?.remove(); hg = null;
     D = { k: "rz", id: b.id, edge: rz.dataset.edge, y0: e.clientY, hh, s: b.start_h, e: b.end_h, ns: b.start_h, ne: b.end_h, el, lo, hi };
     el.classList.add("dragging"); showTip(e, span(b.start_h, b.end_h));
     rz.setPointerCapture(e.pointerId); e.preventDefault(); return;
@@ -338,6 +350,7 @@ document.addEventListener("pointerdown", e => {
     if (clash(d, h, h + STEP)) return;
     let lo = H0, hi = H1;
     mine().forEach(o => { if (!on(o) || o.day !== d) return; if (o.end_h <= h) lo = Math.max(lo, o.end_h); if (o.start_h > h) hi = Math.min(hi, o.start_h); });
+    hg?.remove(); hg = null;
     D = { k: "new", d, day, ...geo, a: h, s: h, e: h + STEP, x0: e.clientX, y0: e.clientY, moved: false, lo, hi, el: null };
     day.setPointerCapture(e.pointerId); if (e.pointerType === "mouse") e.preventDefault();
   }
@@ -363,9 +376,9 @@ document.addEventListener("pointermove", e => {
 });
 let hg = null;   // the faint "you are here" highlight
 document.addEventListener("pointermove", e => {
-  if (D || e.pointerType !== "mouse") return;
+  if (D || e.pointerType !== "mouse") { hg?.remove(); hg = null; return; }
   const day = e.target.closest?.(".day.edit");
-  if (!day || e.target.closest(".b.own")) { hg?.remove(); hg = null; return; }
+  if (!day || e.target.closest(".b")) { hg?.remove(); hg = null; return; }
   const r = day.getBoundingClientRect(), h = cellAt({ r, hh: r.height / (H1 - H0) }, e.clientY);
   if (!hg) { hg = document.createElement("div"); hg.className = "hg"; }
   if (hg.parentElement !== day) day.appendChild(hg);
