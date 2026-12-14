@@ -1466,9 +1466,9 @@ dialog h3 {
   color: #3E4DD0 
 }
 
-/* ---------- subtle hover: names, menus, buttons ---------- */
+/* ---------- hover: clear but still tidy ---------- */
 
-/* Smooth color changes for everything clickable */
+/* Smooth changes for everything clickable */
 .pc,
 .gi,
 .tab,
@@ -1477,8 +1477,9 @@ dialog h3 {
 .btn,
 .lnk,
 .eye,
+.wkb,
 .seg button {
-  transition: background-color .15s, color .15s, filter .15s, transform .1s;
+  transition: background-color .15s, color .15s, box-shadow .15s, transform .1s;
 }
 
 /* Little "press" feel when clicking */
@@ -1490,51 +1491,68 @@ dialog h3 {
 /* Only for devices with a real mouse */
 @media (hover: hover) {
 
-  /* Names at the top of the calendar (You / Mika / Don / Fai) */
+  /* Names at the top:
+     a ring in THAT person's own color */
   .pc:not(.on):hover {
-    background: #E6EAF5;
-    color: var(--ink);
+    background: var(--bg);
+    color: var(--tx);
+    box-shadow: inset 0 0 0 1.5px var(--c);
   }
 
-  /* Sidebar: groups and friends */
+  /* Sidebar groups and friends: indigo outline + light fill */
   .gi:not(.on):hover {
-    background: #F3F5FC;
+    background: #F3F5FF;
+    box-shadow: inset 0 0 0 1.5px #C5CCF5;
   }
 
-  /* Group tabs */
+  /* Group tabs: indigo line on top, like the selected tab */
   .tab:not(.on):hover {
-    background: #DDE2F2;
+    background: #fff;
     color: var(--ink);
+    box-shadow: inset 0 3px 0 #C5CCF5;
   }
 
   /* Sign in / Create account switch */
   .seg button:not(.on):hover {
+    background: rgba(255, 255, 255, .6);
     color: var(--ink);
   }
 
-  /* Sign out: the circle gets a soft ring */
+  /* Sign out: ring around the circle and indigo text */
   .me:hover span {
     color: var(--ind);
   }
 
   .me:hover i {
-    box-shadow: 0 0 0 3px #E8EBFD;
+    box-shadow: 0 0 0 3px #C5CCF5;
   }
 
-  /* Solid blue buttons get a touch brighter */
+  /* Solid blue buttons turn a darker blue */
   .cta:hover,
-  .btn:hover,
+  .btn:hover {
+    background: #3B49C9;
+  }
+
+  /* The "Message Mika" button */
   .pc.msgb:hover {
-    filter: brightness(1.08);
+    background: #3B49C9;
+    color: #fff;
+    box-shadow: none;
   }
 
-  /* Light blue buttons get a touch darker */
+  /* Light blue buttons turn solid blue with white text */
   .cta.ghost:hover {
-    background: #D8DDFB;
-    filter: none;
+    background: var(--ind);
+    color: #fff;
   }
 
-  /* Text links and small icon buttons */
+  /* Week arrows, if you added them */
+  .wkb:hover {
+    background: var(--ind);
+    color: #fff;
+  }
+
+  /* Text links */
   .lnk:hover {
     text-decoration: underline;
   }
@@ -1554,6 +1572,7 @@ dialog h3 {
   .btn,
   .lnk,
   .eye,
+  .wkb,
   .seg button {
     transition: none;
   }
