@@ -39,6 +39,9 @@ Then run `supabase/004_quarter_hours.sql` to allow 15-minute slots (it changes `
 
 Demo mode simulates this: a fake friend edits their slots every few seconds, and a second browser tab stays in sync.
 
+### Friends
+Run `supabase/005_friends.sql`, then `supabase/006_friends_by_username.sql`. The first adds the `friendships` table plus two functions. In the app, click **Add friend** under **Friends** in the sidebar and type their user name (the display name they signed up with). They accept from their own Add friend window; accepted friends show in the Friends list and can chat with you and see your schedule. Display names aren't unique, so if two people share a name the app says so instead of guessing. Demo mode has a few fake people (Ria, Paolo) and one request already waiting.
+
 ## 3. Brevo SMTP (auth emails)
 Brevo: SMTP & API > SMTP > generate an SMTP key. Supabase: Authentication > Emails > SMTP Settings, enable custom SMTP:
 - Host `smtp-relay.brevo.com`, port `587`

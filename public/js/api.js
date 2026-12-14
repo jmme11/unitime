@@ -20,6 +20,11 @@ function demoDB() {
 }
 const save = d => localStorage.setItem("unitime_demo", JSON.stringify(d));
 
+// Demo friends: a few people who can be found by name, and one request already waiting for you.
+const DEMO_USERS = { ria: { name: "Ria", code: "ria123" }, paolo: { name: "Paolo", code: "paolo1" }, jules: { name: "Jules", code: "jules1" } };
+const frDB = () => { let d = JSON.parse(localStorage.getItem("unitime_demo_fr") || "null"); if (!d) { d = { n: 1, rows: [{ id: 1, peer: "jules", dir: "in", status: "pending" }] }; localStorage.setItem("unitime_demo_fr", JSON.stringify(d)); } return d; };
+const frSave = d => localStorage.setItem("unitime_demo_fr", JSON.stringify(d));
+let demoFrCb = null;
 let demoCb = null;
 export const api = DEMO ? {
   async session() { const u = localStorage.getItem("unitime_user"); return u ? { id: "me", name: u } : null; },
@@ -35,6 +40,27 @@ export const api = DEMO ? {
     if (!b) throw new Error("You can only edit your own schedule."); Object.assign(b, patch); save(d); return { ...b };
   },
   async delBlock(id) { const d = demoDB(); d.blocks = d.blocks.filter(x => x.id !== id); save(d); },
+  async friends() {
+    const out = { friends: [], incoming: [], outgoing: [], code: "you123" };
+    frDB().rows.forEach(r => { const p = { fid: r.id, id: r.peer, name: DEMO_USERS[r.peer].name }; if (r.status === "accepted") out.friends.push(p); else if (r.dir === "in") out.incoming.push(p); else out.outgoing.push(p); });
+    return out;
+  },
+  async addFriend(handle) {
+    const h = handle.trim().replace(/^@/, "").toLowerCase(), key = Object.keys(DEMO_USERS).find(k => DEMO_USERS[k].name.toLowerCase() === h);
+    if (!key) throw new Error("No user found with that name.");
+    const d = frDB(), ex = d.rows.find(r => r.peer === key);
+    if (ex) {
+      if (ex.status === "accepted") throw new Error("You’re already friends.");
+      if (ex.dir === "out") throw new Error("Request already sent.");
+      ex.status = "accepted"; frSave(d); return "accepted";
+    }
+    const row = { id: ++d.n, peer: key, dir: "out", status: "pending" }; d.rows.push(row); frSave(d);
+    setTimeout(() => { const c = frDB(), r = c.rows.find(x => x.id === row.id); if (r) { r.status = "accepted"; frSave(c); demoFrCb?.(); } }, 2500);   // fake friend accepts
+    return "sent";
+  },
+  async acceptFriend(fid) { const d = frDB(), r = d.rows.find(x => x.id === +fid); if (r) r.status = "accepted"; frSave(d); },
+  async removeFriend(fid) { const d = frDB(); d.rows = d.rows.filter(x => x.id !== +fid); frSave(d); },
+  subscribeFriends(cb) { demoFrCb = cb; return () => { demoFrCb = null; }; },
   async createGroup() { throw new Error("Groups need the Supabase backend. Add your keys to try it."); },
   async joinGroup() { throw new Error("Groups need the Supabase backend. Add your keys to try it."); },
   async messages(peer) { return JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]").filter(m => m.sender === peer || m.recipient === peer); },
@@ -79,6 +105,23 @@ export const api = DEMO ? {
   async addBlock(b) { const { data, error } = await sb.from("blocks").insert(b).select().single(); if (error) throw error; return data; },
   async updateBlock(id, patch) { const { data, error } = await sb.from("blocks").update(patch).eq("id", id).select().single(); if (error) throw error; return data; },
   async delBlock(id) { const { error } = await sb.from("blocks").delete().eq("id", id); if (error) throw error; },
+  async friends(uid) {
+    const { data: rows, error } = await sb.from("friendships").select("id,requester,addressee,status"); if (error) throw error;   // RLS: only rows I'm part of
+    const other = r => r.requester === uid ? r.addressee : r.requester, peers = rows.map(other);
+    let names = {};
+    if (peers.length) { const { data, error: e2 } = await sb.from("profiles").select("id,display_name").in("id", peers); if (e2) throw e2; names = Object.fromEntries(data.map(p => [p.id, p.display_name])); }
+    const { data: me, error: e3 } = await sb.from("profiles").select("friend_code").eq("id", uid).single(); if (e3) throw e3;
+    const out = { friends: [], incoming: [], outgoing: [], code: me.friend_code };
+    rows.forEach(r => { const p = { fid: r.id, id: other(r), name: names[other(r)] || "Friend" }; if (r.status === "accepted") out.friends.push(p); else if (r.addressee === uid) out.incoming.push(p); else out.outgoing.push(p); });
+    return out;
+  },
+  async addFriend(handle) { const { data, error } = await sb.rpc("send_friend_request", { handle }); if (error) throw error; return data; },
+  async acceptFriend(fid) { const { error } = await sb.rpc("accept_friend_request", { fid }); if (error) throw error; },
+  async removeFriend(fid) { const { error } = await sb.from("friendships").delete().eq("id", fid); if (error) throw error; },
+  subscribeFriends(cb) {
+    const ch = sb.channel("friends-live").on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => cb()).subscribe();
+    return () => sb.removeChannel(ch);
+  },
   async createGroup(name) { const { data, error } = await sb.from("groups").insert({ name }).select().single(); if (error) throw error; return data.id; },
   async joinGroup(code) { const { data, error } = await sb.rpc("join_group", { code }); if (error) throw error; return data; },
   async messages(peer) {

@@ -1,5 +1,6 @@
 :root {
   --u: 44px;
+  --rows: 15;
   --ink: #1F2433;
   --mut: #6B7285;
   --ind: #4F5FE0
@@ -258,7 +259,7 @@ select {
 
 .day {
   position: relative;
-  height: calc(var(--u)*9);
+  height: calc(var(--u)*var(--rows, 15));
   margin: 0 1px;
   border-left: 1px solid #EEF1F7
 }
@@ -1576,4 +1577,172 @@ dialog h3 {
   .seg button {
     transition: none;
   }
+}
+
+/* button color animations */
+
+button,
+.cta,
+.btn {
+  transition:
+    background-color .2s ease,
+    color .2s ease,
+    border-color .2s ease,
+    box-shadow .2s ease;
+}
+
+/* Primary buttons */
+.cta:hover,
+.btn:hover {
+  background-color: #3E4DD0;
+}
+
+.cta:active,
+.btn:active {
+  background-color: #303DAF;
+}
+
+/* Ghost buttons */
+.cta.ghost:hover {
+  background-color: #DDE2FC;
+}
+
+.cta.ghost:active {
+  background-color: #CFD5F8;
+}
+
+/* Tabs */
+.tab:hover {
+  background-color: #EEF0FA;
+  color: var(--ink);
+}
+
+.tab:active {
+  background-color: #DDE2F2;
+}
+
+/* Filter chips */
+.pc:hover {
+  background-color: #E6E9F5;
+}
+
+.pc.on:hover {
+  filter: brightness(.96);
+}
+
+/* Sidebar buttons */
+.gi:hover {
+  background-color: #F1F3FA;
+}
+
+.gi.on:hover {
+  background-color: #E5E8FC;
+}
+
+/* Toggle buttons */
+.seg button:hover {
+  background-color: rgba(255, 255, 255, .6);
+}
+
+.seg button.on:hover {
+  background-color: #fff;
+}
+
+/* Close and password visibility buttons */
+.chat .x:hover,
+.eye:hover {
+  background-color: #F1F3F9;
+}
+
+/* Friend buttons */
+.fr-row .mini:hover,
+.fr-code button:hover {
+  background-color: #DDE2FC;
+}
+
+/* Friend button press */
+.fr-row .mini:active,
+.fr-code button:active {
+  background-color: #CFD5F8;
+}
+
+/* Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}
+
+/* friends */
+.fr-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  background: #EEF0FE;
+  border-radius: 12px
+}
+
+.fr-code code {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: #3E4DD0;
+  flex: 1
+}
+
+.fr-code button {
+  border: 0;
+  background: #fff;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px
+}
+
+.fr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0
+}
+
+.fr-row>span:nth-child(2) {
+  flex: 1;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis
+}
+
+.fr-row .mini {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+  background: #EEF0FE;
+  color: #3E4DD0
+}
+
+.fr-row .mini.no {
+  background: #F3F4F8;
+  color: var(--mut)
+}
+
+.fr-sub {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--mut);
+  margin: 14px 0 2px
+}
+
+#dFriend {
+  max-height: 86vh;
+  overflow: auto
 }
