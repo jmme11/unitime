@@ -151,7 +151,7 @@ function calHTML() {
       const bd = bounds(b), t = esc(b.title);
       return `<div class="b hi own${off ? " off" : ""}${b.end_h - b.start_h <= 0.5 ? " sm" : ""}${fl}" style="${st}">
         <span class="rz rt" data-edge="t" data-id="${b.id}" role="slider" tabindex="0" aria-label="Start time of ${t}" aria-valuemin="${bd.lo}" aria-valuemax="${b.end_h - STEP}" aria-valuenow="${b.start_h}" aria-valuetext="${fmt(b.start_h)}"></span>
-        <button class="bt" data-act="edit" data-id="${b.id}">${t}<small class="tm">${tm}${off ? " · off" : ""}</small></button>
+        <button class="bt" data-act="edit" data-id="${b.id}" title="${t} ${tm}">${t}<small class="tm">${tm}${off ? " · off" : ""}</small></button>
         <button class="tg" data-act="tog" data-id="${b.id}" aria-pressed="${!off}" aria-label="${off ? "Switch on" : "Switch off"} ${t}">${off ? EYE_OFF : EYE}</button>
         <span class="rz rb" data-edge="b" data-id="${b.id}" role="slider" tabindex="0" aria-label="End time of ${t}" aria-valuemin="${b.start_h + STEP}" aria-valuemax="${bd.hi}" aria-valuenow="${b.end_h}" aria-valuetext="${fmt(b.end_h)}"></span></div>`;
     }
@@ -272,7 +272,7 @@ document.addEventListener("submit", e => {
 
 /* Drag to resize (handles) or to add (drag across an empty day). Snaps to 15 minutes. */
 const snap = x => Math.round(x / STEP) * STEP;
-const span = (a, b) => `${fmt(a)}–${fmt(b)} · ${dur(b - a)}`;
+const span = (a, b) => `${fmtR(a, b)} · ${dur(b - a)}`;
 let tip = null;                                   // little label that follows the pointer while dragging
 function showTip(e, text) {
   if (!tip) { tip = document.createElement("div"); tip.className = "tip"; document.body.appendChild(tip); }
@@ -307,7 +307,7 @@ document.addEventListener("pointermove", e => {
     if (D.edge === "t") D.ns = Math.min(D.e - STEP, Math.max(D.lo, D.s + dh)); else D.ne = Math.max(D.s + STEP, Math.min(D.hi, D.e + dh));
     D.el.style.setProperty("--s", D.ns - H0); D.el.style.setProperty("--n", D.ne - D.ns);
     D.el.classList.toggle("sm", D.ne - D.ns <= 0.5);
-    const tm = D.el.querySelector(".tm"); if (tm) tm.textContent = `${fmt(D.ns)}–${fmt(D.ne)}`;
+    const tm = D.el.querySelector(".tm"); if (tm) tm.textContent = fmtR(D.ns, D.ne);
     showTip(e, span(D.ns, D.ne));
   } else {
     if (!D.moved && Math.hypot(e.clientX - D.x0, e.clientY - D.y0) < 4) return;
@@ -315,7 +315,7 @@ document.addEventListener("pointermove", e => {
     const cur = Math.min(D.hi - STEP, Math.max(D.lo, cellAt(D, e.clientY)));
     D.s = Math.min(D.a, cur); D.e = Math.max(D.a, cur) + STEP;
     if (!D.el) { const c = colOf(S.user.id); D.el = document.createElement("div"); D.el.className = "b new"; D.el.style.cssText = `--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`; D.day.appendChild(D.el); }
-    D.el.style.setProperty("--s", D.s - H0); D.el.style.setProperty("--n", D.e - D.s); D.el.textContent = D.e - D.s > 0.5 ? `${fmt(D.s)}–${fmt(D.e)}` : "";
+    D.el.style.setProperty("--s", D.s - H0); D.el.style.setProperty("--n", D.e - D.s); D.el.textContent = D.e - D.s > 0.5 ? fmtR(D.s, D.e) : "";
     showTip(e, span(D.s, D.e));
   }
 });
