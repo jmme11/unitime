@@ -1,15 +1,15 @@
 import { api, sb, DEMO } from "./api.js";
 
-const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"], H0 = 8, H1 = 17;
+const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"], H0 = 6, H1 = 21;   // timetable runs 6am to 9pm
 const PAL = [["#7C5CE0","#E4DEFB","#4B2FB5"],["#F2A93B","#FDEFD2","#8A5200"],["#EF6B6B","#FDE0E0","#A62F2F"],["#2FBF9B","#D9F5EE","#0E6B54"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const STEP = 0.25, MINFREE = 0.5;   // slots snap to 15 minutes; free gaps under 30 minutes aren't worth showing
 const fmt = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (hh < 12 ? "am" : "pm"); };
 const dur = n => { const h = Math.floor(n), m = Math.round((n - h) * 60); return [h ? `${h} hr${h > 1 ? "s" : ""}` : "", m ? `${m} min` : ""].filter(Boolean).join(" "); };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
 const C = { peer: null, msgs: [] };
-let unsub = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
+let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
 const HERO = "/img/students.jpg";
 
 /* ===== 4. App logic ===== */
@@ -82,7 +82,7 @@ function render() {
   ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(runs)}</div>
   <dialog id="dAdd"><form method="dialog" id="fAdd"><h3>Add busy time</h3><label class="f" for="bt">What is it?</label><input id="bt" required maxlength="40" placeholder="e.g. Calculus">
   <div class="two"><div><label class="f" for="bd">Day</label><select id="bd">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
-  <div></div><div><label class="f" for="bs">From</label><select id="bs">${hourOpts(H0, H1 - STEP)}</select></div><div><label class="f" for="be">To</label><select id="be">${hourOpts(H0 + STEP, H1, H0 + 2)}</select></div></div>
+  <div></div><div><label class="f" for="bs">From</label><select id="bs">${hourOpts(H0, H1 - STEP, 8)}</select></div><div><label class="f" for="be">To</label><select id="be">${hourOpts(H0 + STEP, H1, 10)}</select></div></div>
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
   <dialog id="dEdit"><form method="dialog" id="fEdit"><h3>Edit slot</h3><label class="f" for="et">What is it?</label><input id="et" required maxlength="40">
   <div class="two"><div><label class="f" for="ed">Day</label><select id="ed">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
@@ -90,18 +90,21 @@ function render() {
   <label class="sw"><input type="checkbox" id="eo"><span><b>Counts as busy</b><small>Turn off to skip this slot (e.g. class cancelled). It stays here so you can turn it back on.</small></span></label>
   <p id="eerr" class="msg err" role="alert" hidden></p>
   <div class="acts"><button class="cta ghost" type="button" data-act="delb">Delete</button><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
-  <dialog id="dGrp"><h3>Groups</h3><form id="fNew"><label class="f" for="gn">Create a group</label><input id="gn" required maxlength="30" placeholder="e.g. Thesis Squad"><button class="cta" style="width:100%;margin-top:10px" type="submit">Create</button></form>
-  <form id="fJoin"><label class="f" for="gc">Or join with an invite code</label><input id="gc" required maxlength="12"><button class="cta ghost" style="width:100%;margin-top:10px;min-height:44px" type="submit">Join</button></form>
+  <dialog id="dFriend">${friendDialog()}</dialog>
+  <dialog id="dGrp"><h3>Groups</h3><form id="fNew"><label class="f" for="gn" style="margin-bottom: 8px; margin-top: 5px:">Create a group</label><input id="gn" required maxlength="30" placeholder="e.g. Thesis Squad"><button class="cta" style="width:100%;margin-top:10px;margin-bottom:10px" type="submit">Create</button></form>
+  <form id="fJoin"><label class="f" for="gc">Or join with an invite code</label><input id="gc" required maxlength="12" placeholder="e.g. abc123"><button class="cta ghost" style="width:100%;margin-top:10px;min-height:44px;margin-bottom: -5px" type="submit">Join</button></form>
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Close</button></div></dialog>`;
 }
 const DN = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], av = (n, c) => `<span class="av" style="background:${c[1]};color:${c[2]}">${esc(n.slice(0, 2))}</span>`;
 function sidebar(me) {
-  const seen = new Map();   // "connected users": everyone who shares a group with me
-  S.groups.forEach(g => (S.all[g.id] || []).forEach(m => { if (m.id !== me && !seen.has(m.id)) seen.set(m.id, { ...m, gid: g.id }); }));
+  const seen = new Map();   // "connected users": accepted friends + everyone who shares a group with me
+  S.fr.friends.forEach(f => { if (f.id !== me) seen.set(f.id, { ...f, gid: "" }); });
+  S.groups.forEach(g => (S.all[g.id] || []).forEach(m => { if (m.id !== me) seen.set(m.id, { ...m, gid: g.id }); }));
   return `<aside class="side"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
   <div class="sl">Groups</div>${S.groups.map((g, i) => `<button class="gi ${g.id === S.gid ? "on" : ""}" data-act="grp" data-id="${g.id}">${av(g.name, PAL[i % 4])}<span>${esc(g.name)}<small>${(S.all[g.id] || []).length} members</small></span></button>`).join("")}
   <button class="gi" data-act="newg"><span class="av ic">+</span><span>New or join</span></button>
-  <div class="sl">Friends</div>${[...seen.values()].map((m, i) => `<button class="gi" data-act="chat" data-id="${m.id}" data-gid="${m.gid}" aria-label="Chat with ${esc(m.name)}">${av(m.name, PAL[(i + 1) % 4])}<span>${esc(m.name)}</span>${S.unread[m.id] ? `<span class="dot">${S.unread[m.id]}</span>` : ""}</button>`).join("") || '<p class="hint">Friends in your groups show up here.</p>'}</aside>`;
+  <div class="sl">Friends</div>${[...seen.values()].map((m, i) => `<button class="gi" data-act="chat" data-id="${m.id}" data-gid="${m.gid || ""}" aria-label="Chat with ${esc(m.name)}">${av(m.name, PAL[(i + 1) % 4])}<span>${esc(m.name)}</span>${S.unread[m.id] ? `<span class="dot">${S.unread[m.id]}</span>` : ""}</button>`).join("") || '<p class="hint">Add friends, or join a group, and they show up here.</p>'}
+  <button class="gi" data-act="addf"><span class="av ic">+</span><span>Add friend${S.fr.incoming.length ? `<small>${S.fr.incoming.length} request${S.fr.incoming.length > 1 ? "s" : ""} waiting</small>` : ""}</span>${S.fr.incoming.length ? `<span class="dot">${S.fr.incoming.length}</span>` : ""}</button></aside>`;
 }
 function rightPanel(runs) {
   if (!S.gid) return '<aside class="right"></aside>';
@@ -115,6 +118,27 @@ function rightPanel(runs) {
 const hourOpts = (a, b, sel) => Array.from({ length: Math.round((b - a) / STEP) + 1 }, (_, i) => { const v = a + i * STEP; return `<option value="${v}" ${v === (sel ?? a) ? "selected" : ""}>${fmt(v)}</option>`; }).join("");
 const eye = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c0 1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
+
+/* ===== Friends ===== */
+function friendDialog() {
+  const f = S.fr, row = (p, btns) => `<div class="fr-row">${av(p.name, PAL[0])}<span>${esc(p.name)}</span>${btns}</div>`;
+  return `<h3>Add friend</h3>
+  ${f.err ? `<p class="msg err" role="alert">Friends aren’t set up on the backend yet. Run <code>supabase/005_friends.sql</code> and <code>006_friends_by_username.sql</code> in the Supabase SQL Editor.</p>` : ""}
+  <form id="fFriend"><input id="fh" required maxlength="30" autocomplete="off" placeholder="Enter username">
+  <button class="cta" style="width:100%;margin-top:10px" type="submit">Send friend request</button></form>
+  <p id="ferr" class="msg" role="status" hidden></p>
+  ${f.incoming.length ? `<div class="fr-sub">Requests for you</div>${f.incoming.map(p => row(p, `<button class="mini" data-act="facc" data-id="${p.fid}">Accept</button><button class="mini no" data-act="fdel" data-id="${p.fid}">Decline</button>`)).join("")}` : ""}
+  ${f.outgoing.length ? `<div class="fr-sub">Sent</div>${f.outgoing.map(p => row(p, `<button class="mini no" data-act="fdel" data-id="${p.fid}">Cancel</button>`)).join("")}` : ""}
+  ${f.friends.length ? `<div class="fr-sub">Your friends</div>${f.friends.map(p => row(p, `<button class="mini no" data-act="fdel" data-id="${p.fid}" aria-label="Remove ${esc(p.name)}">Remove</button>`)).join("")}` : ""}
+  <div class="acts"><button class="cta ghost" type="button" data-act="close">Close</button></div>`;
+}
+async function loadFriends() {
+  try { S.fr = { ...(await api.friends(S.user.id)), err: null }; }
+  catch (e) { S.fr = { friends: [], incoming: [], outgoing: [], code: "", err: e }; }
+  const side = $(".side"); if (side) side.outerHTML = sidebar(S.user.id);
+  const d = $("#dFriend"); if (d) { const v = $("#fh")?.value || "", open = d.open; d.innerHTML = friendDialog(); if (open && $("#fh")) $("#fh").value = v; }
+}
+const fnote = (t, err) => { const el = $("#ferr"); if (!el) return; el.textContent = t; el.className = "msg" + (err ? " err" : ""); el.hidden = false; };
 
 /* ===== Live schedule editing ===== */
 const EYE = `<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2.42 12.713c-.136-.215-.204-.323-.242-.49a1.173 1.173 0 0 1 0-.446c.038-.167.106-.274.242-.49C3.546 9.505 6.895 5 12 5s8.455 4.505 9.58 6.287c.137.215.205.323.243.49.029.125.029.322 0 .446-.038.167-.106.274-.242.49C20.455 14.495 17.105 19 12 19c-5.106 0-8.455-4.505-9.58-6.287Z"></path><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"></path></svg>`, EYE_OFF = `<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10.743 5.092C11.149 5.032 11.569 5 12 5c5.105 0 8.455 4.505 9.58 6.287.137.215.205.323.243.49a1.16 1.16 0 0 1 0 .447c-.038.166-.107.274-.244.492-.3.474-.757 1.141-1.363 1.865M6.724 6.715c-2.162 1.467-3.63 3.504-4.303 4.57-.137.217-.205.325-.243.492a1.173 1.173 0 0 0 0 .446c.038.167.106.274.242.49C3.546 14.495 6.895 19 12 19c2.059 0 3.832-.732 5.289-1.723M3 3l18 18M9.88 9.879a3 3 0 1 0 4.243 4.243"></path></svg>`;
@@ -153,7 +177,7 @@ function calHTML() {
     return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
   };
   const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}</div>
-  <p class="edit-hint">${mineView ? "Drag the top or bottom edge of a slot to resize it, or drag across an empty part of a day to add one. The eye button switches a slot off for the week." : "Select <b>You</b> to edit your own schedule."}</p>
+  <p class="edit-hint">${mineView ? "Drag the top or bottom edge of a slot to resize it, or drag across an empty part of a day to add one. The eye button switches a slot off for the week." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
   <div class="row">${"<div></div>" + DAYS.map((d, i) => `<div class="dh"><small>${d}</small><span class="${dates[i].getDate() === today ? "td" : ""}">${dates[i].getDate()}</span></div>`).join("")}</div>
   <div class="row gb"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
   ${DAYS.map((_, d) => `<div class="day${mineView ? " edit" : ""}" data-d="${d}">${S.blocks.filter(b => b.day === d).map(blk).join("")}${runs.filter(r => r.d === d).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`).join("")}</div>
@@ -212,7 +236,7 @@ document.addEventListener("click", e => {
   const t = e.target.closest("[data-act]"); if (!t) return;
   const a = t.dataset.act, id = t.dataset.id;
   if (a === "mode") { S.mode = t.dataset.m; S.msg = null; render(); }
-  else if (a === "out") run(async () => { unsub?.(); unsubB?.(); unsubP?.(); S.pgid = null; closeChat(); await api.signOut(); S.user = null; S.gid = null; S.mode = "in"; render(); });
+  else if (a === "out") run(async () => { unsub?.(); unsubB?.(); unsubP?.(); unsubF?.(); S.pgid = null; closeChat(); await api.signOut(); S.user = null; S.gid = null; S.mode = "in"; render(); });
   else if (a === "grp") { S.gid = id; run(refresh); }
   else if (a === "chat") run(() => openChat(id, t.dataset.gid));
   else if (a === "cclose") closeChat();
@@ -228,6 +252,9 @@ document.addEventListener("click", e => {
   else if (a === "delb") run(async () => { const d = $("#dEdit"); await removeBlock(d.dataset.id); d.close(); });
   else if (a === "add") $("#dAdd").showModal();
   else if (a === "newg") $("#dGrp").showModal();
+  else if (a === "addf") { $("#dFriend").showModal(); loadFriends(); }
+  else if (a === "facc") api.acceptFriend(id).then(loadFriends).catch(x => fnote(x.message || String(x), true));
+  else if (a === "fdel") api.removeFriend(id).then(loadFriends).catch(x => fnote(x.message || String(x), true));
   else if (a === "close") t.closest("dialog").close();
 });
 document.addEventListener("submit", e => {
@@ -261,6 +288,11 @@ document.addEventListener("submit", e => {
     const i = $("#cm"), body = i.value.trim(); if (!body || !C.peer) return;
     i.value = ""; const m = await api.send(C.peer.id, body); C.msgs.push(m); paintMsgs();
   });
+  if (f === "fFriend") (async () => {
+    const i = $("#fh"), h = i.value.trim(); if (!h) return;
+    try { const r = await api.addFriend(h); i.value = ""; await loadFriends(); fnote(r === "accepted" ? "You’re now friends!" : "Request sent. They’ll see it in their Friends list."); }
+    catch (x) { fnote(x.message || String(x), true); }
+  })();
   if (f === "fNew") run(async () => { S.gid = await api.createGroup($("#gn").value.trim()); $("#dGrp").close(); await refresh(); });
   if (f === "fJoin") run(async () => { S.gid = await api.joinGroup($("#gc").value); $("#dGrp").close(); await refresh(); });
 });
@@ -337,7 +369,7 @@ document.addEventListener("keydown", e => {      // handles are keyboard sliders
 const personName = id => Object.values(S.all).flat().find(m => m.id === id)?.name || "Friend";
 async function openChat(id, gid) {
   if (gid && gid !== S.gid) { S.gid = gid; await refresh(); }
-  S.who = id; S.unread[id] = 0; render();
+  if (S.members.some(m => m.id === id)) S.who = id; S.unread[id] = 0; render();
   C.peer = { id, name: personName(id) }; C.msgs = await api.messages(id);
   let el = $("#chat"); if (!el) { el = document.createElement("div"); el.id = "chat"; document.body.appendChild(el); }
   el.innerHTML = `<section class="chat" role="dialog" aria-label="Chat with ${esc(C.peer.name)}"><header>${av(C.peer.name, PAL[0])}<b>${esc(C.peer.name)}</b><button class="x" data-act="cclose" aria-label="Close chat">×</button></header>
@@ -358,7 +390,7 @@ function onIncoming(m) {
 async function boot() {
   S.user = await api.session();
   if (S.user) {
-    S.who = S.user.id; await refresh(); unsub?.(); unsub = api.subscribe(onIncoming);
+    S.who = S.user.id; await loadFriends(); await refresh(); unsubF?.(); unsubF = api.subscribeFriends(loadFriends); unsub?.(); unsub = api.subscribe(onIncoming);
     unsubB?.(); unsubB = api.subscribeBlocks(onBlockEvent, st => { S.live = st === "SUBSCRIBED"; paintLive(); });
   } else render();
 }
