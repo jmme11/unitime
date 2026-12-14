@@ -20,6 +20,13 @@ function demoDB() {
 }
 const save = d => localStorage.setItem("unitime_demo", JSON.stringify(d));
 
+// Group message tag helpers (stores group messages inside the existing messages table without schema changes)
+const GTAG = gid => `[grp:${gid}] `;
+function parseRow(row) {
+  const m = String(row.body || "").match(/^\[grp:([^\]]+)\]\s([\s\S]*)$/);
+  return m ? { ...row, group_id: m[1], body: m[2] } : row;
+}
+
 // Demo friends: a few people who can be found by name, and one request already waiting for you.
 const DEMO_USERS = { ria: { name: "Ria", code: "ria123" }, paolo: { name: "Paolo", code: "paolo1" }, jules: { name: "Jules", code: "jules1" } };
 const frDB = () => { let d = JSON.parse(localStorage.getItem("unitime_demo_fr") || "null"); if (!d) { d = { n: 1, rows: [{ id: 1, peer: "jules", dir: "in", status: "pending" }] }; localStorage.setItem("unitime_demo_fr", JSON.stringify(d)); } return d; };
@@ -55,7 +62,7 @@ export const api = DEMO ? {
       ex.status = "accepted"; frSave(d); return "accepted";
     }
     const row = { id: ++d.n, peer: key, dir: "out", status: "pending" }; d.rows.push(row); frSave(d);
-    setTimeout(() => { const c = frDB(), r = c.rows.find(x => x.id === row.id); if (r) { r.status = "accepted"; frSave(c); demoFrCb?.(); } }, 2500);   // fake friend accepts
+    setTimeout(() => { const c = frDB(), r = c.rows.find(x => x.id === row.id); if (r) { r.status = "accepted"; frSave(c); demoFrCb?.(); } }, 2500);
     return "sent";
   },
   async acceptFriend(fid) { const d = frDB(), r = d.rows.find(x => x.id === +fid); if (r) r.status = "accepted"; frSave(d); },
@@ -63,18 +70,39 @@ export const api = DEMO ? {
   subscribeFriends(cb) { demoFrCb = cb; return () => { demoFrCb = null; }; },
   async createGroup() { throw new Error("Groups need the Supabase backend. Add your keys to try it."); },
   async joinGroup() { throw new Error("Groups need the Supabase backend. Add your keys to try it."); },
-  async messages(peer) { return JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]").filter(m => m.sender === peer || m.recipient === peer); },
+  async messages(peer) {
+    return JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]")
+      .map(parseRow)
+      .filter(m => !m.group_id && (m.sender === peer || m.recipient === peer));
+  },
   async send(peer, body) {
     const all = JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]"), m = { id: Date.now(), sender: "me", recipient: peer, body, created_at: new Date().toISOString() };
     all.push(m); localStorage.setItem("unitime_demo_msgs", JSON.stringify(all));
-    setTimeout(() => {   // fake reply so the demo feels alive
+    setTimeout(() => {
       const r = { id: Date.now() + 1, sender: peer, recipient: "me", body: ["Sure, sounds good!", "I'm free then 👍", "Let's do it", "Can we move it a bit later?"][Math.floor(Math.random() * 4)], created_at: new Date().toISOString() };
       const cur = JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]"); cur.push(r); localStorage.setItem("unitime_demo_msgs", JSON.stringify(cur)); demoCb?.(r);
     }, 1200);
     return m;
   },
+  async groupMessages(gid) {
+    return JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]")
+      .map(parseRow)
+      .filter(m => m.group_id === gid);
+  },
+  async sendGroup(gid, body) {
+    const all = JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]");
+    const raw = { id: Date.now(), sender: "me", recipient: "me", body: GTAG(gid) + body, created_at: new Date().toISOString() };
+    all.push(raw); localStorage.setItem("unitime_demo_msgs", JSON.stringify(all));
+    setTimeout(() => {
+      const peers = ["mika", "don", "fai"];
+      const from = peers[Math.floor(Math.random() * peers.length)];
+      const r = { id: Date.now() + 1, sender: from, recipient: "me", body: GTAG(gid) + ["G!", "Works for me!", "What time are we meeting?", "Count me in 🙌"][Math.floor(Math.random() * 4)], created_at: new Date().toISOString() };
+      const cur = JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]"); cur.push(r); localStorage.setItem("unitime_demo_msgs", JSON.stringify(cur));
+      demoCb?.(parseRow(r));
+    }, 1200);
+    return parseRow(raw);
+  },
   subscribe(cb) { demoCb = cb; return () => { demoCb = null; }; },
-  // Live schedule changes. Demo: other tabs via the storage event, plus a fake friend who edits every few seconds.
   subscribeBlocks(cb, onStatus) {
     const onStore = e => { if (e.key === "unitime_demo") cb({ eventType: "RELOAD" }); };
     addEventListener("storage", onStore);
@@ -95,7 +123,7 @@ export const api = DEMO ? {
   async session() { const { data } = await sb.auth.getSession(); const u = data.session?.user; return u ? { id: u.id, name: u.user_metadata?.display_name || u.email } : null; },
   async signUp(name, email, pw) {
     const { data, error } = await sb.auth.signUp({ email, password: pw, options: { data: { display_name: name }, emailRedirectTo: location.origin + location.pathname } });
-    if (error) throw error; return data;   // data.session is null until the email is confirmed
+    if (error) throw error; return data;
   },
   async signIn(email, pw) { const { error } = await sb.auth.signInWithPassword({ email, password: pw }); if (error) throw error; },
   async signOut() { await sb.auth.signOut(); },
@@ -106,7 +134,7 @@ export const api = DEMO ? {
   async updateBlock(id, patch) { const { data, error } = await sb.from("blocks").update(patch).eq("id", id).select().single(); if (error) throw error; return data; },
   async delBlock(id) { const { error } = await sb.from("blocks").delete().eq("id", id); if (error) throw error; },
   async friends(uid) {
-    const { data: rows, error } = await sb.from("friendships").select("id,requester,addressee,status"); if (error) throw error;   // RLS: only rows I'm part of
+    const { data: rows, error } = await sb.from("friendships").select("id,requester,addressee,status"); if (error) throw error;
     const other = r => r.requester === uid ? r.addressee : r.requester, peers = rows.map(other);
     let names = {};
     if (peers.length) { const { data, error: e2 } = await sb.from("profiles").select("id,display_name").in("id", peers); if (e2) throw e2; names = Object.fromEntries(data.map(p => [p.id, p.display_name])); }
@@ -127,27 +155,51 @@ export const api = DEMO ? {
   async messages(peer) {
     const me = (await sb.auth.getUser()).data.user.id;
     const { data, error } = await sb.from("messages").select("*")
-      .or(`and(sender.eq.${me},recipient.eq.${peer}),and(sender.eq.${peer},recipient.eq.${me})`).order("created_at").limit(200);
+      .or(`and(sender.eq.${me},recipient.eq.${peer}),and(sender.eq.${peer},recipient.eq.${me})`)
+      .not("body", "like", "[grp:%")
+      .order("created_at").limit(200);
     if (error) throw error; return data;
   },
   async send(peer, body) { const { data, error } = await sb.from("messages").insert({ recipient: peer, body }).select().single(); if (error) throw error; return data; },
-  // Realtime schedule edits. RLS decides which rows each user is allowed to receive (own + groupmates).
+  async groupMessages(gid) {
+    const me = (await sb.auth.getUser()).data.user.id;
+    const { data, error } = await sb.from("messages").select("*")
+      .eq("recipient", me)
+      .like("body", `${GTAG(gid)}%`)
+      .order("created_at").limit(200);
+    if (error) throw error;
+    return data.map(parseRow);
+  },
+  async sendGroup(gid, body) {
+    const me = (await sb.auth.getUser()).data.user.id;
+    const mems = await api.members(gid);
+    const ids = [...new Set([me, ...mems.map(m => m.id)])];
+    const tagged = GTAG(gid) + body;
+    const rows = ids.map(uid => ({ recipient: uid, body: tagged }));
+    const { data, error } = await sb.from("messages").insert(rows).select();
+    if (error) throw error;
+    const mineRow = data.find(r => r.recipient === me) || data[0];
+    return parseRow(mineRow);
+  },
   subscribeBlocks(cb, onStatus) {
     const ch = sb.channel("blocks-live").on("postgres_changes", { event: "*", schema: "public", table: "blocks" }, cb).subscribe(s => onStatus?.(s));
     return () => sb.removeChannel(ch);
   },
-  // Who has this group open right now (Realtime presence)
   presence(gid, uid, cb) {
     const ch = sb.channel("here-" + gid, { config: { presence: { key: uid } } });
     ch.on("presence", { event: "sync" }, () => cb(new Set(Object.keys(ch.presenceState())))).subscribe(s => { if (s === "SUBSCRIBED") ch.track({ at: Date.now() }); });
     return () => sb.removeChannel(ch);
   },
-  subscribe(cb) {   // Realtime: be told when a row is inserted for me (RLS limits it to my messages)
+  subscribe(cb) {
     sb.auth.getUser().then(({ data }) => {
-      const ch = sb.channel("dm-" + data.user.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient=eq.${data.user.id}` }, p => cb(p.new)).subscribe();
+      const me = data.user.id;
+      const ch = sb.channel("dm-" + me).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient=eq.${me}` }, p => {
+        const msg = parseRow(p.new);
+        if (msg.group_id && msg.sender === me) return; // already appended optimistically on send
+        cb(msg);
+      }).subscribe();
       api._ch = ch;
     });
     return () => { if (api._ch) sb.removeChannel(api._ch); };
   }
 };
-
