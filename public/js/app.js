@@ -14,13 +14,48 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, addKind: "rec", editKind: "rec", fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
 const C = { peer: null, msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;   // D = the drag in progress
 const HERO = "/img/students.jpg";
 
+/* ===== Date & Recurrence Helpers ===== */
+const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dowOf = date => (date.getDay() + 6) % 7; // 0=MON .. 6=SUN
+
+function parseMeta(b) {
+  const raw = b.title || "";
+  const once = raw.match(/^(.*)\s\[once:(\d{4}-\d{2}-\d{2})\]$/);
+  if (once) return { label: once[1], kind: "once", date: once[2], until: "" };
+  const rec = raw.match(/^(.*)\s\[until:(\d{4}-\d{2}-\d{2})\]$/);
+  if (rec) return { label: rec[1], kind: "rec", date: "", until: rec[2] };
+  return { label: raw, kind: "rec", date: "", until: "" };
+}
+function packTitle(label, kind, date, until) {
+  const clean = label.trim();
+  if (kind === "once" && date) return `${clean} [once:${date}]`;
+  if (kind === "rec" && until) return `${clean} [until:${until}]`;
+  return clean;
+}
+function activeOn(b, dateObj) {
+  if (b.day !== dowOf(dateObj)) return false;
+  const ds = isoDate(dateObj), m = parseMeta(b);
+  if (m.kind === "once") return m.date === ds;
+  if (m.until && ds > m.until) return false;
+  return true;
+}
+function blocksOverlap(a, b) {
+  if (a.day !== b.day) return false;
+  const ma = parseMeta(a), mb = parseMeta(b);
+  if (ma.kind === "once" && mb.kind === "once") return ma.date === mb.date;
+  if (ma.kind === "once") return !mb.until || ma.date <= mb.until;
+  if (mb.kind === "once") return !ma.until || mb.date <= ma.until;
+  return true;
+}
+
 function syncHours() {
-  const need24 = S.full24 || S.blocks.some(b => on(b) && (b.start_h < 6 || b.end_h > 22));
+  const vis = weekDates();
+  const need24 = S.full24 || S.blocks.some(b => on(b) && vis.some(dt => activeOn(b, dt)) && (b.start_h < 6 || b.end_h > 22));
   H0 = need24 ? 0 : 6;
   H1 = need24 ? 24 : 22;
 }
@@ -35,32 +70,33 @@ async function refresh() {
     S.blocks = await api.blocks(S.members.map(m => m.id));
     if (!S.members.find(m => m.id === S.who)) S.who = S.user.id;
   } else { S.members = []; S.blocks = []; S.all = {}; }
-  if (S.gid !== S.pgid) {   // who is looking at this group right now
+  if (S.gid !== S.pgid) {
     unsubP?.(); S.pgid = S.gid; S.online = new Set([S.user.id]);
     unsubP = S.gid ? api.presence(S.gid, S.user.id, set => { S.online = set; live(); }) : null;
   }
   render();
 }
-function freeRuns() {                       // stretches where NOBODY in the group has an active slot (checked per minute, so exact times count)
+function freeRuns() {
   syncHours();
-  const runs = [], M = 60, bm = S.blocks.filter(on).map(b => ({ d: b.day, s: Math.round(b.start_h * M), e: Math.round(b.end_h * M) }));
-  for (let d = 0; d < 7; d++) {
-    const mine = bm.filter(b => b.d === d); let st = null;
+  const runs = [], M = 60, dates = weekDates();
+  for (let col = 0; col < 7; col++) {
+    const dt = dates[col], d = dowOf(dt);
+    const mine = S.blocks.filter(b => on(b) && activeOn(b, dt)).map(b => ({ s: Math.round(b.start_h * M), e: Math.round(b.end_h * M) }));
+    let st = null;
     for (let m = H0 * M; m <= H1 * M; m++) {
       const free = m < H1 * M && S.members.length && !mine.some(b => b.s <= m && b.e > m);
       if (free && st === null) st = m;
-      if (!free && st !== null) { if ((m - st) / M >= MINFREE) runs.push({ d, s: st / M, n: (m - st) / M }); st = null; }
+      if (!free && st !== null) { if ((m - st) / M >= MINFREE) runs.push({ col, d, date: dt, s: st / M, n: (m - st) / M }); st = null; }
     }
   }
   return runs;
 }
 function weekDates() {
   const t = new Date(), m = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-  if (S.dayOff === 0) m.setDate(m.getDate() - ((m.getDay() + 6) % 7));   // default: current Mon–Sun week
-  else m.setDate(m.getDate() + S.dayOff);                                // shifted by days or anchored to picked date
+  if (S.dayOff === 0) m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+  else m.setDate(m.getDate() + S.dayOff);
   return DAYS.map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return x; });
 }
-const dowOf = date => (date.getDay() + 6) % 7;                           // 0=MON .. 6=SUN
 
 function render() {
   const root = $("#root");
@@ -85,7 +121,7 @@ function render() {
     return;
   }
   const dates = weekDates(), me = S.user.id;
-  const runs = freeRuns(), best = runs.slice().sort((a, b) => b.n - a.n || a.d - b.d || a.s - b.s)[0];
+  const runs = freeRuns(), best = runs.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0];
   const g = S.groups.find(x => x.id === S.gid);
   const initial = esc(S.user.name[0].toUpperCase());
   root.innerHTML = `${DEMO ? '<div class="demo">Demo mode: no backend connected. Data stays in this browser.</div>' : ""}
@@ -98,15 +134,35 @@ function render() {
   <div id="bp">${bestHTML(best)}</div>
   ${g ? `<p class="invite">Invite friends with code <code>${esc(g.invite_code)}</code> · ${S.members.length} member${S.members.length > 1 ? "s" : ""}</p>` : ""}
   ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(runs)}</div>
-  <dialog id="dAdd"><form method="dialog" id="fAdd"><h3>Add busy time</h3><label class="f" for="bt">What is it?</label><input id="bt" required maxlength="40" placeholder="e.g. Calculus">
-  <div class="two"><div><label class="f" for="bd">Day</label><select id="bd">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
-  <div></div><div><label class="f" for="bsh">From</label>${timeField("bs", "Start time", 8)}</div><div><label class="f" for="beh">To</label>${timeField("be", "End time", 10)}</div></div>
+  <dialog id="dAdd"><form method="dialog" id="fAdd"><h3>Add busy time</h3>
+  <div class="seg" style="margin:10px 0 8px"><button type="button" data-act="akind" data-k="rec" class="on">Recurring</button><button type="button" data-act="akind" data-k="once">One-time</button></div>
+  <label class="f" for="bt">What is it?</label><input id="bt" required maxlength="35" placeholder="e.g. Calculus">
+  <div id="aRecFields">
+    <div class="two">
+      <div><label class="f" for="bd">Day</label><select id="bd">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
+      <div><label class="f" for="buntil">Until (optional)</label><input type="date" id="buntil"></div>
+    </div>
+  </div>
+  <div id="aOnceFields" hidden>
+    <label class="f" for="bdate">Date</label><input type="date" id="bdate" value="${isoDate(new Date())}">
+  </div>
+  <div class="two"><div><label class="f" for="bsh">From</label>${timeField("bs", "Start time", 8)}</div><div><label class="f" for="beh">To</label>${timeField("be", "End time", 10)}</div></div>
   <p id="aerr" class="msg err" role="alert" hidden></p>
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
-  <dialog id="dEdit"><form method="dialog" id="fEdit"><h3>Edit slot</h3><label class="f" for="et">What is it?</label><input id="et" required maxlength="40">
-  <div class="two"><div><label class="f" for="ed">Day</label><select id="ed">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
-  <div></div><div><label class="f" for="esh">From</label>${timeField("es", "Start time", 8)}</div><div><label class="f" for="eeh">To</label>${timeField("ee", "End time", 9)}</div></div>
-  <label class="sw"><input type="checkbox" id="eo"><span><b>Counts as busy</b><small>Turn off to skip this slot (e.g. class cancelled). It stays here so you can turn it back on.</small></span></label>
+  <dialog id="dEdit"><form method="dialog" id="fEdit"><h3>Edit slot</h3>
+  <div class="seg" style="margin:10px 0 8px"><button type="button" data-act="ekind" data-k="rec" class="on">Recurring</button><button type="button" data-act="ekind" data-k="once">One-time</button></div>
+  <label class="f" for="et">What is it?</label><input id="et" required maxlength="35">
+  <div id="eRecFields">
+    <div class="two">
+      <div><label class="f" for="ed">Day</label><select id="ed">${["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select></div>
+      <div><label class="f" for="euntil">Until (optional)</label><input type="date" id="euntil"></div>
+    </div>
+  </div>
+  <div id="eOnceFields" hidden>
+    <label class="f" for="edate">Date</label><input type="date" id="edate">
+  </div>
+  <div class="two"><div><label class="f" for="esh">From</label>${timeField("es", "Start time", 8)}</div><div><label class="f" for="eeh">To</label>${timeField("ee", "End time", 9)}</div></div>
+  <label class="sw"><input type="checkbox" id="eo"><span><b>Counts as busy</b><small>Turn off to skip this slot. It stays here so you can turn it back on.</small></span></label>
   <p id="eerr" class="msg err" role="alert" hidden></p>
   <div class="acts"><button class="cta ghost" type="button" data-act="delb">Delete</button><button class="cta ghost" type="button" data-act="close">Cancel</button><button class="cta" type="submit">Save</button></div></form></dialog>
   <dialog id="dFriend">${friendDialog()}</dialog>
@@ -116,7 +172,7 @@ function render() {
 }
 const DN = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], av = (n, c) => `<span class="av" style="background:${c[1]};color:${c[2]}">${esc(n.slice(0, 2))}</span>`;
 function sidebar(me) {
-  const seen = new Map();   // "connected users": accepted friends + everyone who shares a group with me
+  const seen = new Map();
   S.fr.friends.forEach(f => { if (f.id !== me) seen.set(f.id, { ...f, gid: "" }); });
   S.groups.forEach(g => (S.all[g.id] || []).forEach(m => { if (m.id !== me) seen.set(m.id, { ...m, gid: g.id }); }));
   return `<aside class="side"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
@@ -127,12 +183,12 @@ function sidebar(me) {
 }
 function rightPanel(runs) {
   if (!S.gid) return '<aside class="right"></aside>';
-  const list = runs.slice().sort((a, b) => b.n - a.n || a.d - b.d || a.s - b.s), tot = list.reduce((t, r) => t + r.n, 0);
-  const lab = r => `${DN[r.d]} · ${fmt(r.s)}–${fmt(r.s + r.n)}`;
+  const list = runs.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s), tot = list.reduce((t, r) => t + r.n, 0);
+  const lab = r => `${DN[r.d]} ${r.date.getDate()} · ${fmt(r.s)}–${fmt(r.s + r.n)}`;
   return `<aside class="right" id="rp"><h2>Free together</h2><p>${dur(tot)} this week, all ${S.members.length} of you</p>
   ${list.slice(0, 5).map((r, i) => `<div class="slot ${i ? "" : "best"}"><div><b>${lab(r)}</b><span>${dur(r.n)}</span></div>${i ? "" : '<span class="tag">BEST</span>'}</div>`).join("") || '<p style="margin-top:12px">No shared free time yet.</p>'}
   ${list.length > 5 ? `<p class="more">+ ${list.length - 5} more slots</p>` : ""}
-  ${list.length ? `<button class="btn" data-act="propose" data-t="${esc(`Hey! Everyone's free ${lab(list[0])} this week. Want to hang out? (via Unitime)`)}">Propose a hangout</button>` : ""}</aside>`;
+  ${list.length ? `<button class="btn" data-act="propose" data-t="${esc(`Hey! Everyone's free ${lab(list[0])}. Want to hang out? (via Unitime)`)}">Propose a hangout</button>` : ""}</aside>`;
 }
 const eye = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c0 1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
@@ -161,26 +217,30 @@ const fnote = (t, err) => { const el = $("#ferr"); if (!el) return; el.textConte
 /* ===== Live schedule editing ===== */
 const EYE = `<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2.42 12.713c-.136-.215-.204-.323-.242-.49a1.173 1.173 0 0 1 0-.446c.038-.167.106-.274.242-.49C3.546 9.505 6.895 5 12 5s8.455 4.505 9.58 6.287c.137.215.205.323.243.49.029.125.029.322 0 .446-.038.167-.106.274-.242.49C20.455 14.495 17.105 19 12 19c-5.106 0-8.455-4.505-9.58-6.287Z"></path><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"></path></svg>`, EYE_OFF = `<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10.743 5.092C11.149 5.032 11.569 5 12 5c5.105 0 8.455 4.505 9.58 6.287.137.215.205.323.243.49a1.16 1.16 0 0 1 0 .447c-.038.166-.107.274-.244.492-.3.474-.757 1.141-1.363 1.865M6.724 6.715c-2.162 1.467-3.63 3.504-4.303 4.57-.137.217-.205.325-.243.492a1.173 1.173 0 0 0 0 .446c.038.167.106.274.242.49C3.546 14.495 6.895 19 12 19c2.059 0 3.832-.732 5.289-1.723M3 3l18 18M9.88 9.879a3 3 0 1 0 4.243 4.243"></path></svg>`;
 const colOf = id => PAL[Math.max(0, S.members.findIndex(m => m.id === id)) % 4];
-const on = b => b.enabled !== false;                       // switched-off slots don't count as busy
+const on = b => b.enabled !== false;
 const same = (a, b) => String(a) === String(b);
 const findB = id => S.blocks.find(b => same(b.id, id));
 const mine = () => S.blocks.filter(b => b.user_id === S.user.id);
 const pick = b => [b.title, b.day, b.start_h, b.end_h, on(b)].join("|");
 const liveChip = () => `<span id="lv" class="live-chip ${S.live ? "on" : ""}" role="status">${S.live ? "Live" : "Connecting…"}</span>`;
-const bestHTML = best => best ? `<div class="fp mfp"><div><b>${DN[best.d]} ${fmt(best.s)}–${fmt(best.s + best.n)}</b><span>Longest time everyone is free</span></div><span class="tag">Best</span></div>` : "";
-// how far one of my slots can stretch before touching another of my active slots
+const bestHTML = best => best ? `<div class="fp mfp"><div><b>${DN[best.d]} ${best.date.getDate()} · ${fmt(best.s)}–${fmt(best.s + best.n)}</b><span>Longest time everyone is free</span></div><span class="tag">Best</span></div>` : "";
+
 function bounds(b) {
   let lo = H0, hi = H1;
-  if (on(b)) mine().forEach(o => { if (same(o.id, b.id) || o.day !== b.day || !on(o)) return; if (o.end_h <= b.start_h) lo = Math.max(lo, o.end_h); if (o.start_h >= b.end_h) hi = Math.min(hi, o.start_h); });
+  if (on(b)) mine().forEach(o => {
+    if (same(o.id, b.id) || !on(o) || !blocksOverlap(b, o)) return;
+    if (o.end_h <= b.start_h) lo = Math.max(lo, o.end_h);
+    if (o.start_h >= b.end_h) hi = Math.min(hi, o.start_h);
+  });
   return { lo, hi };
 }
-function checkTimes(s, en) {              // s / en are decimal hours from the time pickers (NaN = not a valid time)
+function checkTimes(s, en) {
   if (Number.isNaN(s)) throw new Error("Enter a valid start time, like 9:05 AM.");
   if (Number.isNaN(en)) throw new Error("Enter a valid end time, like 10:30 AM.");
   if (s < 0 || en > 24) throw new Error(`Times must be between ${fmt(0)} and ${fmt(24)}.`);
   if (en <= s) throw new Error("End time must be after the start time.");
 }
-const clash = (day, s, e, ignore) => mine().some(o => on(o) && o.day === day && !same(o.id, ignore) && o.start_h < e && o.end_h > s);
+const clash = (cand, s, e, ignore) => mine().some(o => on(o) && !same(o.id, ignore) && blocksOverlap(cand, o) && o.start_h < e && o.end_h > s);
 
 function calHTML() {
   syncHours();
@@ -190,45 +250,45 @@ function calHTML() {
   const toggle24 = `<button class="pc ${H0 === 0 ? "on" : ""}" data-act="tog24" style="--c:#4A5168;--bg:#EDF0F6;--tx:#1F2433;margin-left:auto" title="Switch between 6am–10pm and full 24-hour view">${H0 === 0 ? "24h: ON" : "24h"}</button>`;
   const blk = b => {
     const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h);
+    const meta = parseMeta(b), label = esc(meta.label), badge = meta.kind === "once" ? " · 1x" : "";
     const st = `--s:${b.start_h - H0};--n:${b.end_h - b.start_h};--c:${c[0]};--bg:${c[1]};--tx:${c[2]}`;
-    if (b.user_id === S.who && b.user_id !== me) return off ? "" : `<div class="b hi ro${fl}" style="${st}" title="${esc(b.title)} ${tm}">${esc(b.title)}</div>`;
+    if (b.user_id === S.who && b.user_id !== me) return off ? "" : `<div class="b hi ro${fl}" style="${st}" title="${label} ${tm}">${label}</div>`;
     if (b.user_id === S.who) {
-      const bd = bounds(b), t = esc(b.title);
+      const bd = bounds(b);
       return `<div class="b hi own${off ? " off" : ""}${b.end_h - b.start_h <= 0.5 ? " sm" : ""}${fl}" style="${st}">
-        <span class="rz rt" data-edge="t" data-id="${b.id}" role="slider" tabindex="0" aria-label="Start time of ${t}" aria-valuemin="${bd.lo}" aria-valuemax="${b.end_h - STEP}" aria-valuenow="${b.start_h}" aria-valuetext="${fmt(b.start_h)}"></span>
-        <button class="bt" data-act="edit" data-id="${b.id}" title="${t} ${tm}">${t}<small class="tm">${tm}${off ? " · off" : ""}</small></button>
-        <button class="tg" data-act="tog" data-id="${b.id}" aria-pressed="${!off}" aria-label="${off ? "Switch on" : "Switch off"} ${t}">${off ? EYE_OFF : EYE}</button>
-        <span class="rz rb" data-edge="b" data-id="${b.id}" role="slider" tabindex="0" aria-label="End time of ${t}" aria-valuemin="${b.start_h + STEP}" aria-valuemax="${bd.hi}" aria-valuenow="${b.end_h}" aria-valuetext="${fmt(b.end_h)}"></span></div>`;
+        <span class="rz rt" data-edge="t" data-id="${b.id}" role="slider" tabindex="0" aria-label="Start time of ${label}" aria-valuemin="${bd.lo}" aria-valuemax="${b.end_h - STEP}" aria-valuenow="${b.start_h}" aria-valuetext="${fmt(b.start_h)}"></span>
+        <button class="bt" data-act="edit" data-id="${b.id}" title="${label} ${tm}">${label}<small class="tm">${tm}${badge}${off ? " · off" : ""}</small></button>
+        <button class="tg" data-act="tog" data-id="${b.id}" aria-pressed="${!off}" aria-label="${off ? "Switch on" : "Switch off"} ${label}">${off ? EYE_OFF : EYE}</button>
+        <span class="rz rb" data-edge="b" data-id="${b.id}" role="slider" tabindex="0" aria-label="End time of ${label}" aria-valuemin="${b.start_h + STEP}" aria-valuemax="${bd.hi}" aria-valuenow="${b.end_h}" aria-valuetext="${fmt(b.end_h)}"></span></div>`;
     }
     return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
   };
   const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${msgb}${toggle24}</div>
-  <p class="edit-hint">${mineView ? "Drag the top or bottom edge of a slot to resize it, or drag across an empty part of a day to add one. The eye button switches a slot off for the week." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
+  <p class="edit-hint">${mineView ? "Drag across a day to add a one-time slot, or use <b>+ Add class / busy time</b> for recurring schedules." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
   <div class="row dh-row"><div class="wk-nav"><button type="button" class="wkb" data-act="day" data-d="-1" aria-label="Previous day">‹</button></div>${dates.map((dt, i) => {
     const dow = dowOf(dt);
     return `<div class="dh"><small>${DAYS[dow]}</small><span class="${dt.toDateString() === todayStr ? "td" : ""}">${dt.getDate()}</span>${i === 6 ? '<button type="button" class="wkb wkb-r" data-act="day" data-d="1" aria-label="Next day">›</button>' : ""}</div>`;
   }).join("")}</div>
   <div class="row gb" style="--rows:${H1 - H0}"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
-  ${dates.map(dt => {
-    const d = dowOf(dt);
-    return `<div class="day${mineView ? " edit" : ""}" data-d="${d}">${S.blocks.filter(b => b.day === d).map(blk).join("")}${runs.filter(r => r.d === d).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`;
+  ${dates.map((dt, col) => {
+    const d = dowOf(dt), ds = isoDate(dt);
+    return `<div class="day${mineView ? " edit" : ""}" data-d="${d}" data-date="${ds}">${S.blocks.filter(b => activeOn(b, dt)).map(blk).join("")}${runs.filter(r => r.col === col).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`;
   }).join("")}</div>
   <div class="leg"><span><i style="background:#EDF0F6;border:1px solid #C9CFDD"></i>Others (grayed out)</span><span><i style="background:#E3F8EC;border:1px dashed #2FB36F"></i>Everyone vacant</span></div>`;
   S.flash = {};
   return html;
 }
-// Repaint only the calendar, panels and status chip, so open dialogs and typing are never interrupted.
 function paintLive() {
   const cal = $("#cal"); if (!cal) return;
   cal.innerHTML = calHTML();
   const runs = freeRuns(), rp = $("#rp"), bp = $("#bp"), lv = $("#lv");
   if (rp) rp.outerHTML = rightPanel(runs);
-  if (bp) bp.innerHTML = bestHTML(runs.slice().sort((a, b) => b.n - a.n || a.d - b.d || a.s - b.s)[0]);
+  if (bp) bp.innerHTML = bestHTML(runs.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0]);
   if (lv) lv.outerHTML = liveChip();
 }
-const live = () => { if (D) S.pend = true; else paintLive(); };   // never rebuild the DOM under someone's drag
+const live = () => { if (D) S.pend = true; else paintLive(); };
 
-async function mutate(id, patch) {            // optimistic: show it now, tell the server, roll back if refused
+async function mutate(id, patch) {
   const b = findB(id); if (!b) return; const prev = { ...b }; Object.assign(b, patch); live();
   try { Object.assign(b, await api.updateBlock(DEMO ? +id : id, patch)); }
   catch (e) { Object.assign(b, prev); live(); throw e; }
@@ -237,7 +297,7 @@ async function createBlock(nb) {
   const tmp = { ...nb, id: "tmp" + Date.now(), user_id: S.user.id, enabled: true }; S.blocks.push(tmp); S.who = S.user.id; live();
   try {
     const row = await api.addBlock({ ...nb, enabled: true }), i = S.blocks.indexOf(tmp);
-    if (S.blocks.some(b => same(b.id, row.id))) S.blocks.splice(i, 1); else S.blocks[i] = row;   // the Realtime echo may have arrived first
+    if (S.blocks.some(b => same(b.id, row.id))) S.blocks.splice(i, 1); else S.blocks[i] = row;
     live(); return row;
   } catch (e) { S.blocks.splice(S.blocks.indexOf(tmp), 1); live(); throw e; }
 }
@@ -245,21 +305,50 @@ async function removeBlock(id) {
   const i = S.blocks.findIndex(b => same(b.id, id)); if (i < 0) return; const [b] = S.blocks.splice(i, 1); live();
   try { await api.delBlock(DEMO ? +id : id); } catch (e) { S.blocks.push(b); live(); throw e; }
 }
-function onBlockEvent(p) {                    // someone (maybe me, in another tab) changed a schedule
+function onBlockEvent(p) {
   const ids = S.members.map(m => m.id);
   if (p.eventType === "RELOAD") { api.blocks(ids).then(r => { if (!D) S.blocks = r; live(); }); return; }
   if (p.eventType === "DELETE") { const i = S.blocks.findIndex(b => same(b.id, p.old.id)); if (i >= 0) { S.blocks.splice(i, 1); live(); } return; }
   const r = p.new; if (!r || !ids.includes(r.user_id) || (D && same(D.id, r.id))) return;
   const cur = findB(r.id);
-  if (cur && pick(cur) === pick(r)) return;   // echo of my own edit
+  if (cur && pick(cur) === pick(r)) return;
   if (cur) Object.assign(cur, r); else S.blocks.push(r);
   if (r.user_id !== S.user.id) S.flash[r.id] = 1;
   live();
 }
+
+function setKindUI(prefix, kind) {
+  const rec = kind === "rec";
+  $(`#${prefix}RecFields`).hidden = !rec;
+  $(`#${prefix}OnceFields`).hidden = rec;
+  document.querySelectorAll(`[data-act="${prefix}kind"]`).forEach(btn => btn.classList.toggle("on", btn.dataset.k === kind));
+}
+function openAdd() {
+  S.addKind = "rec";
+  setKindUI("a", "rec");
+  $("#bt").value = "";
+  $("#buntil").value = "";
+  $("#bdate").value = isoDate(weekDates()[0]);
+  $("#aerr").hidden = true;
+  $("#dAdd").showModal();
+  $("#bt").focus();
+}
 function openEdit(id) {
   const b = findB(id), d = $("#dEdit"); if (!b || !d) return;
-  d.dataset.id = b.id; $("#et").value = b.title; $("#ed").value = b.day; setT("es", b.start_h); setT("ee", b.end_h); $("#eo").checked = on(b); $("#eerr").hidden = true;
-  d.showModal(); $("#et").select();
+  const m = parseMeta(b);
+  S.editKind = m.kind;
+  setKindUI("e", m.kind);
+  d.dataset.id = b.id;
+  $("#et").value = m.label;
+  $("#ed").value = b.day;
+  $("#euntil").value = m.until || "";
+  $("#edate").value = m.date || isoDate(weekDates()[0]);
+  setT("es", b.start_h);
+  setT("ee", b.end_h);
+  $("#eo").checked = on(b);
+  $("#eerr").hidden = true;
+  d.showModal();
+  $("#et").select();
 }
 
 /* ===== 5. Events ===== */
@@ -285,14 +374,16 @@ document.addEventListener("click", e => {
   }
   else if (a === "wknow") { S.dayOff = 0; render(); }
   else if (a === "pickwk") { const inp = $("#wkPick"); if (inp?.showPicker) inp.showPicker(); else inp?.focus(); }
+  else if (a === "akind") { S.addKind = t.dataset.k; setKindUI("a", S.addKind); }
+  else if (a === "ekind") { S.editKind = t.dataset.k; setKindUI("e", S.editKind); }
+  else if (a === "add") openAdd();
   else if (a === "edit") openEdit(id);
   else if (a === "tog") run(async () => {
     const b = findB(id), next = !on(b);
-    if (next && clash(b.day, b.start_h, b.end_h, b.id)) throw new Error("That overlaps another slot of yours, so it can’t be switched on.");
+    if (next && clash(b, b.start_h, b.end_h, b.id)) throw new Error("That overlaps another slot of yours, so it can’t be switched on.");
     await mutate(id, { enabled: next });
   });
   else if (a === "delb") run(async () => { const d = $("#dEdit"); await removeBlock(d.dataset.id); d.close(); });
-  else if (a === "add") $("#dAdd").showModal();
   else if (a === "newg") $("#dGrp").showModal();
   else if (a === "addf") { $("#dFriend").showModal(); loadFriends(); }
   else if (a === "facc") api.acceptFriend(id).then(loadFriends).catch(x => fnote(x.message || String(x), true));
@@ -321,20 +412,39 @@ document.addEventListener("submit", e => {
   if (f === "fAdd") (async () => {
     const err = $("#aerr"); err.hidden = true;
     try {
-      const s = getT("bs"), en = getT("be"), day = +$("#bd").value;
+      const s = getT("bs"), en = getT("be"), kind = S.addKind;
       checkTimes(s, en);
-      if (clash(day, s, en)) throw new Error("That overlaps another slot of yours.");
-      await createBlock({ title: $("#bt").value.trim(), day, start_h: s, end_h: en });
+      let day = +$("#bd").value, date = "", until = "";
+      if (kind === "once") {
+        date = $("#bdate").value;
+        if (!date) throw new Error("Pick a date for this one-time slot.");
+        day = dowOf(new Date(date + "T00:00:00"));
+      } else {
+        until = $("#buntil").value || "";
+      }
+      const title = packTitle($("#bt").value, kind, date, until);
+      if (clash({ day, title }, s, en)) throw new Error("That overlaps another slot of yours.");
+      await createBlock({ title, day, start_h: s, end_h: en });
       $("#dAdd").close();
-    } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }   // stays open, shows why the save failed
+    } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }
   })();
   if (f === "fEdit") (async () => {
-    const d = $("#dEdit"), id = d.dataset.id, s = getT("es"), en = getT("ee"), day = +$("#ed").value, enabled = $("#eo").checked, err = $("#eerr");
+    const d = $("#dEdit"), id = d.dataset.id, s = getT("es"), en = getT("ee"), enabled = $("#eo").checked, kind = S.editKind, err = $("#eerr");
     err.hidden = true;
     try {
       checkTimes(s, en);
-      if (enabled && clash(day, s, en, id)) throw new Error("That overlaps another slot of yours. Switch that one off or pick another time.");
-      await mutate(id, { title: $("#et").value.trim(), day, start_h: s, end_h: en, enabled }); d.close();
+      let day = +$("#ed").value, date = "", until = "";
+      if (kind === "once") {
+        date = $("#edate").value;
+        if (!date) throw new Error("Pick a date for this one-time slot.");
+        day = dowOf(new Date(date + "T00:00:00"));
+      } else {
+        until = $("#euntil").value || "";
+      }
+      const title = packTitle($("#et").value, kind, date, until);
+      if (enabled && clash({ day, title }, s, en, id)) throw new Error("That overlaps another slot of yours. Switch that one off or pick another time.");
+      await mutate(id, { title, day, start_h: s, end_h: en, enabled });
+      d.close();
     } catch (x) { err.textContent = x.message || String(x); err.hidden = false; }
   })();
   if (f === "fChat") run(async () => {
@@ -350,10 +460,10 @@ document.addEventListener("submit", e => {
   if (f === "fJoin") run(async () => { S.gid = await api.joinGroup($("#gc").value); $("#dGrp").close(); await refresh(); });
 });
 
-/* Drag to resize (handles) or to add (drag across an empty day). Snaps to 15 minutes. */
+/* Drag to resize (handles) or to add (drag across an empty day -> always ONE-TIME). Snaps to 15 minutes. */
 const snap = x => Math.round(x / STEP) * STEP;
 const span = (a, b) => `${fmtR(a, b)} · ${dur(b - a)}`;
-let tip = null;                                   // little label that follows the pointer while dragging
+let tip = null;
 function showTip(e, text) {
   if (!tip) { tip = document.createElement("div"); tip.className = "tip"; document.body.appendChild(tip); }
   tip.textContent = text; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY - 36 + "px";
@@ -373,12 +483,13 @@ document.addEventListener("pointerdown", e => {
   }
   const day = e.target.closest?.(".day.edit");
   if (day && !e.target.closest(".b.own")) {
-    const r = day.getBoundingClientRect(), d = +day.dataset.d, geo = { r, hh: r.height / (H1 - H0) }, h = cellAt(geo, e.clientY);
-    if (clash(d, h, h + STEP)) return;
+    const r = day.getBoundingClientRect(), d = +day.dataset.d, date = day.dataset.date, geo = { r, hh: r.height / (H1 - H0) }, h = cellAt(geo, e.clientY);
+    const cand = { day: d, title: packTitle("New slot", "once", date, "") };
+    if (clash(cand, h, h + STEP)) return;
     let lo = H0, hi = H1;
-    mine().forEach(o => { if (!on(o) || o.day !== d) return; if (o.end_h <= h) lo = Math.max(lo, o.end_h); if (o.start_h > h) hi = Math.min(hi, o.start_h); });
+    mine().forEach(o => { if (!on(o) || !blocksOverlap(cand, o)) return; if (o.end_h <= h) lo = Math.max(lo, o.end_h); if (o.start_h > h) hi = Math.min(hi, o.start_h); });
     hg?.remove(); hg = null;
-    D = { k: "new", d, day, ...geo, a: h, s: h, e: h + STEP, x0: e.clientX, y0: e.clientY, moved: false, lo, hi, el: null };
+    D = { k: "new", d, date, day, ...geo, a: h, s: h, e: h + STEP, x0: e.clientX, y0: e.clientY, moved: false, lo, hi, el: null };
     day.setPointerCapture(e.pointerId); if (e.pointerType === "mouse") e.preventDefault();
   }
 });
@@ -401,7 +512,7 @@ document.addEventListener("pointermove", e => {
     showTip(e, span(D.s, D.e));
   }
 });
-let hg = null;   // the faint "you are here" highlight
+let hg = null;
 document.addEventListener("pointermove", e => {
   if (D || e.pointerType !== "mouse") { hg?.remove(); hg = null; return; }
   const day = e.target.closest?.(".day.edit");
@@ -417,13 +528,17 @@ async function endDrag(cancel) {
   if (d.k === "new") d.el?.remove();
   try {
     if (d.k === "rz" && !cancel && (d.ns !== d.s || d.ne !== d.e)) await mutate(d.id, { start_h: d.ns, end_h: d.ne });
-    else if (d.k === "new" && !cancel && d.moved) { const row = await createBlock({ title: "New slot", day: d.d, start_h: d.s, end_h: d.e }); openEdit(row.id); }
+    else if (d.k === "new" && !cancel && d.moved) {
+      const title = packTitle("New slot", "once", d.date, "");
+      const row = await createBlock({ title, day: d.d, start_h: d.s, end_h: d.e });
+      openEdit(row.id);
+    }
   } catch (err) { S.msg = { t: err.message || String(err), err: true }; render(); return; }
-  paintLive();                                  // also applies anything that arrived mid-drag
+  paintLive();
 }
 document.addEventListener("pointerup", () => endDrag(false));
 document.addEventListener("pointercancel", () => endDrag(true));
-document.addEventListener("keydown", e => {      // handles are keyboard sliders: Up/Down moves an edge 15 min (Shift = 1 hour)
+document.addEventListener("keydown", e => {
   const rz = e.target.closest?.(".rz"); if (!rz || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
   e.preventDefault(); const b = findB(rz.dataset.id); if (!b) return;
   const { lo, hi } = bounds(b), step = e.shiftKey ? 1 : STEP, dir = (e.key === "ArrowUp" ? -1 : 1) * step, edge = rz.dataset.edge, id = b.id;

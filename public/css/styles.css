@@ -1882,3 +1882,9 @@ button,
   top: 50%;
   transform: translateY(-50%);
 }
+
+/* Date inputs inside Add / Edit modals */
+dialog input[type="date"] {
+  padding: 0 14px;
+  font-size: 13px;
+}
