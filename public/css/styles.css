@@ -1,6 +1,9 @@
 :root {
   --u: 44px;
+<<<<<<< HEAD
   --rows: 15;
+=======
+>>>>>>> fa253a0cb3e94f81d2e803fbe2ad51449a41134f
   --ink: #1F2433;
   --mut: #6B7285;
   --ind: #4F5FE0
@@ -259,7 +262,11 @@ select {
 
 .day {
   position: relative;
+<<<<<<< HEAD
   height: calc(var(--u)*var(--rows, 15));
+=======
+  height: calc(var(--u)*9);
+>>>>>>> fa253a0cb3e94f81d2e803fbe2ad51449a41134f
   margin: 0 1px;
   border-left: 1px solid #EEF1F7
 }
@@ -1415,6 +1422,7 @@ dialog h3 {
   .b.own {
     transition: none
   }
+<<<<<<< HEAD
 }
 
 /* button color animations */
@@ -1583,4 +1591,6 @@ button,
 #dFriend {
   max-height: 86vh;
   overflow: auto
+=======
+>>>>>>> fa253a0cb3e94f81d2e803fbe2ad51449a41134f
 }
