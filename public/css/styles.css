@@ -1431,3 +1431,16 @@ dialog h3 {
   white-space: nowrap 
 }
 @media (min-width: 700px) { .b, .free { font-size: 12px } }
+
+/* hover polish: only for devices with a real mouse */
+@media (hover: hover) {
+  .b.own:hover { box-shadow: 0 4px 12px -4px rgba(31,36,51,.35) }
+  .b.own .tg { opacity: 0; transition: opacity .15s }
+  .b.own:hover .tg, .b.own .tg:focus-visible, .b.off .tg { opacity: 1 }
+  .day.edit:hover { background-color: rgba(79,95,224,.03) }
+  .rz { height: min(14px, 34%) }
+  .rz:hover::after { opacity: 1; height: 4px }
+}
+
+/* short slots: show the time next to the title instead of hiding it */
+.b.own.sm .bt small { display: inline; margin-left: 4px }
