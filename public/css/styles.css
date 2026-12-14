@@ -1465,3 +1465,96 @@ dialog h3 {
   font-weight: 700; 
   color: #3E4DD0 
 }
+
+/* ---------- subtle hover: names, menus, buttons ---------- */
+
+/* Smooth color changes for everything clickable */
+.pc,
+.gi,
+.tab,
+.me,
+.cta,
+.btn,
+.lnk,
+.eye,
+.seg button {
+  transition: background-color .15s, color .15s, filter .15s, transform .1s;
+}
+
+/* Little "press" feel when clicking */
+.cta:active,
+.btn:active {
+  transform: scale(.98);
+}
+
+/* Only for devices with a real mouse */
+@media (hover: hover) {
+
+  /* Names at the top of the calendar (You / Mika / Don / Fai) */
+  .pc:not(.on):hover {
+    background: #E6EAF5;
+    color: var(--ink);
+  }
+
+  /* Sidebar: groups and friends */
+  .gi:not(.on):hover {
+    background: #F3F5FC;
+  }
+
+  /* Group tabs */
+  .tab:not(.on):hover {
+    background: #DDE2F2;
+    color: var(--ink);
+  }
+
+  /* Sign in / Create account switch */
+  .seg button:not(.on):hover {
+    color: var(--ink);
+  }
+
+  /* Sign out: the circle gets a soft ring */
+  .me:hover span {
+    color: var(--ind);
+  }
+
+  .me:hover i {
+    box-shadow: 0 0 0 3px #E8EBFD;
+  }
+
+  /* Solid blue buttons get a touch brighter */
+  .cta:hover,
+  .btn:hover,
+  .pc.msgb:hover {
+    filter: brightness(1.08);
+  }
+
+  /* Light blue buttons get a touch darker */
+  .cta.ghost:hover {
+    background: #D8DDFB;
+    filter: none;
+  }
+
+  /* Text links and small icon buttons */
+  .lnk:hover {
+    text-decoration: underline;
+  }
+
+  .eye:hover,
+  .chat .x:hover {
+    color: var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc,
+  .gi,
+  .tab,
+  .me,
+  .cta,
+  .btn,
+  .lnk,
+  .eye,
+  .seg button {
+    transition: none;
+  }
+}
