@@ -42,8 +42,6 @@ Demo mode simulates this: a fake friend edits their slots every few seconds, and
 ### Friends
 Run `supabase/005_friends.sql`, then `supabase/006_friends_by_username.sql`. The first adds the `friendships` table plus two functions. In the app, click **Add friend** under **Friends** in the sidebar and type their user name (the display name they signed up with). They accept from their own Add friend window; accepted friends show in the Friends list and can chat with you and see your schedule. Display names aren't unique, so if two people share a name the app says so instead of guessing. Demo mode has a few fake people (Ria, Paolo) and one request already waiting.
 
-<<<<<<< HEAD
-=======
 **Inviting friends to a group:** right-click a friend in the sidebar (long-press on a phone) and pick a group under *Invite to group*. They get a direct message with a **Join group** button, so no extra SQL is needed. People already in that group are greyed out.
 
 **Loading screen:** `withLoader()` in `js/app.js` shows it for sign in/out, switching groups and opening chats (quick actions skip it so it never flashes). On a wide screen the calendar sits in a window that scrolls vertically, with the day header pinned.
@@ -54,7 +52,6 @@ Click the palette button next to **Sign out** (or in the corner of the sign-in p
 ### Messages, menus and errors
 Right-click (long-press on touch) a group in the sidebar or on a group tab to **Send message**, open its schedule or copy its invite code. Errors such as an invalid invite code or an unknown friend username show as a red toast at the top of the screen (it appears above open dialogs) and the input shakes.
 
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
 ## 3. Brevo SMTP (auth emails)
 Brevo: SMTP & API > SMTP > generate an SMTP key. Supabase: Authentication > Emails > SMTP Settings, enable custom SMTP:
 - Host `smtp-relay.brevo.com`, port `587`

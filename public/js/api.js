@@ -3,8 +3,6 @@ const CFG = window.UNITIME_CONFIG || {};
 export const DEMO = !CFG.url;
 export const sb = DEMO ? null : window.supabase.createClient(CFG.url, CFG.key);
 
-<<<<<<< HEAD
-=======
 // Current user id, read from the locally stored session. Unlike sb.auth.getUser() this makes no network
 // call, so it can't come back empty and can't sign you out as a side effect.
 async function uid() {
@@ -14,7 +12,6 @@ async function uid() {
   return id;
 }
 
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
 const seed = {
   me: "1,9,11,Math;1,13,15,English;2,10,12,History;3,8,10,Physics;3,13,15,English;4,9,11,Math;4,14,16,Lab;5,10,12,History;6,10,12,Org Meeting",
   mika: "1,8,10,Biology;1,13,16,Chem Lab;2,9,11,Calculus;2,14,16,Statistics;3,11,13,Philosophy;4,9,11,Calculus;4,13,15,Biology;5,8,10,Chemistry;5,14,16,Statistics;6,9,11,Tutoring;7,12,14,Family Lunch",
@@ -34,11 +31,6 @@ const save = d => localStorage.setItem("unitime_demo", JSON.stringify(d));
 
 // Group message tag helpers (stores group messages inside the existing messages table without schema changes)
 const GTAG = gid => `[grp:${gid}] `;
-<<<<<<< HEAD
-function parseRow(row) {
-  const m = String(row.body || "").match(/^\[grp:([^\]]+)\]\s([\s\S]*)$/);
-  return m ? { ...row, group_id: m[1], body: m[2] } : row;
-=======
 // Group invites sent as a DM are tagged "[inv:CODE:encoded-name] text" so the chat can show a Join card.
 const INV = (code, name) => `[inv:${code}:${encodeURIComponent(name)}] Join my group “${name}” on Unitime with invite code ${code}`;
 function parseRow(row) {
@@ -48,7 +40,6 @@ function parseRow(row) {
   const i = body.match(/^\[inv:([A-Za-z0-9_-]+):([^\]]*)\]\s?([\s\S]*)$/);
   if (i) { let name = i[2]; try { name = decodeURIComponent(name); } catch {} return { ...row, invite: { code: i[1], name }, body: i[3] }; }
   return row;
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
 }
 
 // Demo friends: a few people who can be found by name, and one request already waiting for you.
@@ -93,11 +84,7 @@ export const api = DEMO ? {
   async removeFriend(fid) { const d = frDB(); d.rows = d.rows.filter(x => x.id !== +fid); frSave(d); },
   subscribeFriends(cb) { demoFrCb = cb; return () => { demoFrCb = null; }; },
   async createGroup() { throw new Error("Groups need the Supabase backend. Add your keys to try it."); },
-<<<<<<< HEAD
-  async joinGroup() { throw new Error("Groups need the Supabase backend. Add your keys to try it."); },
-=======
   async joinGroup(code) { if (String(code).trim().toLowerCase() === "demo01") return "g1"; throw new Error("Invalid invite code"); },
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
   async messages(peer) {
     return JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]")
       .map(parseRow)
@@ -110,11 +97,7 @@ export const api = DEMO ? {
       const r = { id: Date.now() + 1, sender: peer, recipient: "me", body: ["Sure, sounds good!", "I'm free then 👍", "Let's do it", "Can we move it a bit later?"][Math.floor(Math.random() * 4)], created_at: new Date().toISOString() };
       const cur = JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]"); cur.push(r); localStorage.setItem("unitime_demo_msgs", JSON.stringify(cur)); demoCb?.(r);
     }, 1200);
-<<<<<<< HEAD
-    return m;
-=======
     return parseRow(m);
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
   },
   async groupMessages(gid) {
     return JSON.parse(localStorage.getItem("unitime_demo_msgs") || "[]")
@@ -185,28 +168,16 @@ export const api = DEMO ? {
   async createGroup(name) { const { data, error } = await sb.from("groups").insert({ name }).select().single(); if (error) throw error; return data.id; },
   async joinGroup(code) { const { data, error } = await sb.rpc("join_group", { code }); if (error) throw error; return data; },
   async messages(peer) {
-<<<<<<< HEAD
-    const me = (await sb.auth.getUser()).data.user.id;
-=======
     const me = await uid();
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
     const { data, error } = await sb.from("messages").select("*")
       .or(`and(sender.eq.${me},recipient.eq.${peer}),and(sender.eq.${peer},recipient.eq.${me})`)
       .not("body", "like", "[grp:%")
       .order("created_at").limit(200);
-<<<<<<< HEAD
-    if (error) throw error; return data;
-  },
-  async send(peer, body) { const { data, error } = await sb.from("messages").insert({ recipient: peer, body }).select().single(); if (error) throw error; return data; },
-  async groupMessages(gid) {
-    const me = (await sb.auth.getUser()).data.user.id;
-=======
     if (error) throw error; return data.map(parseRow);
   },
   async send(peer, body) { const { data, error } = await sb.from("messages").insert({ recipient: peer, body }).select().single(); if (error) throw error; return parseRow(data); },
   async groupMessages(gid) {
     const me = await uid();
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
     const { data, error } = await sb.from("messages").select("*")
       .eq("recipient", me)
       .like("body", `${GTAG(gid)}%`)
@@ -215,11 +186,7 @@ export const api = DEMO ? {
     return data.map(parseRow);
   },
   async sendGroup(gid, body) {
-<<<<<<< HEAD
-    const me = (await sb.auth.getUser()).data.user.id;
-=======
     const me = await uid();
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
     const mems = await api.members(gid);
     const ids = [...new Set([me, ...mems.map(m => m.id)])];
     const tagged = GTAG(gid) + body;
@@ -239,29 +206,17 @@ export const api = DEMO ? {
     return () => sb.removeChannel(ch);
   },
   subscribe(cb) {
-<<<<<<< HEAD
-    sb.auth.getUser().then(({ data }) => {
-      const me = data.user.id;
-=======
     uid().then(me => {
       if (api._ch) sb.removeChannel(api._ch);
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
       const ch = sb.channel("dm-" + me).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient=eq.${me}` }, p => {
         const msg = parseRow(p.new);
         if (msg.group_id && msg.sender === me) return; // already appended optimistically on send
         cb(msg);
       }).subscribe();
       api._ch = ch;
-<<<<<<< HEAD
-    });
-    return () => { if (api._ch) sb.removeChannel(api._ch); };
-  }
-};
-=======
     }).catch(() => {});
     return () => { if (api._ch) { sb.removeChannel(api._ch); api._ch = null; } };
   }
 };
 // Invite a friend to one of your groups: sends them a DM with a Join card.
 api.sendInvite = (peer, code, name) => api.send(peer, INV(code, name));
->>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
