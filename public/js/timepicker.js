@@ -129,6 +129,7 @@ document.addEventListener("input", e => {       // live preview while typing dig
 /* ---- Styles (kept here so they work regardless of styles.css) ---- */
 const css = document.createElement("style");
 css.textContent = `
+<<<<<<< HEAD
 .tp-d{display:flex;align-items:center;gap:2px;min-height:48px;padding:0 6px 0 12px;border:1.5px solid transparent;border-radius:24px;background:#F1F3F9}
 .tp-d:focus-within{outline:2px solid var(--ind);outline-offset:2px}
 .tp .tp-d input{width:34px;min-height:38px;padding:0;border-radius:12px;background:transparent;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
@@ -154,5 +155,32 @@ css.textContent = `
 .tps-k{margin:16px 0 8px;font-size:22px;text-align:center;letter-spacing:.1em}
 .tps .lnk{display:block;margin:6px auto 0;border:0;background:none;color:#3E4DD0;font-weight:600;text-decoration:underline;cursor:pointer}
 .tps-e{margin:8px 0 0;padding:8px 12px;border-radius:12px;background:#FDE0E0;color:#A62F2F;font-weight:500}
+=======
+.tp-d{display:flex;align-items:center;gap:2px;min-height:48px;padding:0 6px 0 12px;border:1.5px solid transparent;border-radius:24px;background:var(--chip2)}
+.tp-d:focus-within{outline:2px solid var(--ind);outline-offset:2px}
+.tp .tp-d input{width:34px;min-height:38px;padding:0;border-radius:12px;background:transparent;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.tp .tp-d input:focus-visible{outline:0;background:var(--soft)}
+.tp-d b{color:var(--mut)}
+.tp-ap{margin-left:auto;min-height:36px;padding:0 14px;border:0;border-radius:18px;background:var(--soft);color:var(--soft-ink);font-weight:600;cursor:pointer}
+.tp.bad .tp-d{border-color:var(--bad);background:var(--err-bg)}
+.tp-t{display:none;width:100%;min-height:48px;padding:0 18px;border:0;border-radius:24px;background:var(--chip2);text-align:left;font-weight:600;cursor:pointer}
+@media (hover:none),(pointer:coarse),(max-width:600px){.tp-d{display:none}.tp-t{display:block}}
+.two>div{min-width:0}\ndialog:has(.tp){width:min(420px,92vw)}\n.tps{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-end;justify-content:center;background:rgba(31,36,51,.4)}
+.tps-p{width:min(420px,100%);padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));border-radius:22px 22px 0 0;background:var(--card);box-shadow:0 -10px 40px rgb(var(--sh) / .25);outline:0}
+.tps-h{display:flex;align-items:center;gap:6px}
+.tps-h b{font-size:34px;color:var(--mut)}
+.tps-s{flex:1;min-height:64px;border:0;border-radius:18px;background:var(--chip2);font-size:36px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer}
+.tps-s.on,.tps-ap .on{background:var(--soft);color:var(--soft-ink)}
+.tps-ap{display:flex;flex-direction:column;gap:4px;margin-left:6px}
+.tps-ap button{min-height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--chip2);font-weight:600}
+.tps-g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0 10px}
+.tps-g button{min-height:56px;border:0;border-radius:28px;background:var(--chip2);font-size:18px;font-weight:600;cursor:pointer}
+.tps-g .on{background:var(--ind);color:var(--on-ind)}
+.tps-f{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-weight:600}
+.tps-f button{width:52px;min-height:48px;border:0;border-radius:24px;background:var(--soft);color:var(--soft-ink);font-size:22px;font-weight:600}
+.tps-k{margin:16px 0 8px;font-size:22px;text-align:center;letter-spacing:.1em}
+.tps .lnk{display:block;margin:6px auto 0;border:0;background:none;color:var(--soft-ink);font-weight:600;text-decoration:underline;cursor:pointer}
+.tps-e{margin:8px 0 0;padding:8px 12px;border-radius:12px;background:var(--err-bg);color:var(--err-ink);font-weight:500}
+>>>>>>> ffc7c18763761b068ff855a2f66d8238af62aa62
 .tps .acts{margin-top:12px}`;
 document.head.appendChild(css);
