@@ -3,8 +3,29 @@ import { timeField, getT, setT } from "./timepicker.js?v=4";
 
 const DAYS = ["MON","TUE","WED","THU","FRI","SAT","SUN"];
 let H0 = 6, H1 = 22;   // compact default: 6am to 10pm (toggles to 0–24)
-const PAL = [["#7C5CE0","#E4DEFB","#4B2FB5"],["#F2A93B","#FDEFD2","#8A5200"],["#EF6B6B","#FDE0E0","#A62F2F"],["#2FBF9B","#D9F5EE","#0E6B54"]];
-const PAL_D = [["#9D86F0","#3A2F6B","#D8CEFB"],["#F2B34D","#4B3A16","#F9DFA4"],["#F28A8A","#4E2326","#FBC9C9"],["#3FCFA9","#153F39","#ADF0DE"]];
+
+// 8 distinct member colors (Light & Dark variants; none collide with Emerald Free or Amber Almost-Free)
+const PAL = [
+  ["#635BFF", "#ECEBFF", "#3730A3"], // Indigo
+  ["#EC4899", "#FCE7F3", "#9D174D"], // Rose / Magenta
+  ["#0284C7", "#E0F2FE", "#075985"], // Sky Blue
+  ["#EA580C", "#FFEDD5", "#9A3412"], // Tangerine
+  ["#8B5CF6", "#F3E8FF", "#5B21B6"], // Violet
+  ["#0D9488", "#CCFBF1", "#115E59"], // Deep Cyan-Teal
+  ["#E11D48", "#FFE4E6", "#9F1239"], // Crimson
+  ["#4F46E5", "#E0E7FF", "#312E81"]  // Royal Blue
+];
+const PAL_D = [
+  ["#8B85FF", "#28255E", "#DCD9FF"], // Indigo (Dark)
+  ["#F472B6", "#501937", "#FBCFE8"], // Rose / Magenta (Dark)
+  ["#38BDF8", "#103A52", "#BAE6FD"], // Sky Blue (Dark)
+  ["#FB923C", "#4D220B", "#FED7AA"], // Tangerine (Dark)
+  ["#A78BFA", "#321C5C", "#DDD6FE"], // Violet (Dark)
+  ["#2DD4BF", "#113D39", "#99F6E4"], // Deep Cyan-Teal (Dark)
+  ["#FB7185", "#4D1622", "#FECDD3"], // Crimson (Dark)
+  ["#818CF8", "#232257", "#C7D2FE"]  // Royal Blue (Dark)
+];
+
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const STEP = 0.25, MINFREE = 0.5;
@@ -15,7 +36,8 @@ const fmtR = (a, b) => {
   const t = h => { const hh = Math.floor(h), m = Math.round((h - hh) * 60); return (hh % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : ""); };
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
-/* ===== Themes: Light, Dark and custom looks. The choice (and an optional custom accent) is remembered on this device. ===== */
+
+/* ===== Themes & Accent ===== */
 const THEMES = [
   { id: "light", name: "Light", dark: false, sw: ["#E9EDF9", "#FFFFFF", "#4F5FE0"] },
   { id: "dark", name: "Dark", dark: true, sw: ["#0D0F18", "#1C2030", "#6272F0"] },
@@ -72,12 +94,20 @@ function openTheme() {
   d.innerHTML = themeDialogHTML(); if (!d.open) d.showModal();
 }
 
-const S = { user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null, mode: "in", msg: null, unread: {}, flash: {}, recentEdit: {}, online: new Set(), live: false, pgid: null, pend: false, full24: false, dayOff: 0, addKind: "rec", editKind: "rec", mTab: "sched", showAllFree: false, minFreeH: 0.5, pickedSlot: null, newGroupInvite: null, calHour: null, out: false, lp: false, fr: { friends: [], incoming: [], outgoing: [], code: "", err: null } };
+const S = {
+  user: null, groups: [], all: {}, gid: null, members: [], blocks: [], who: null,
+  mode: "in", msg: null, unread: {}, flash: {}, recentEdit: {}, online: new Set(),
+  live: false, pgid: null, pend: false, full24: false, dayOff: 0,
+  addKind: "rec", editKind: "rec", mTab: "sched", showAllFree: false, minFreeH: 0.5,
+  pickedSlot: null, focusCol: null, hoverCol: null, showAlmost: true,
+  newGroupInvite: null, calHour: null, out: false, lp: false,
+  fr: { friends: [], incoming: [], outgoing: [], code: "", err: null }
+};
 const C = { kind: "dm", peer: null, gid: null, name: "", msgs: [] };
 let unsub = null, unsubF = null, unsubB = null, unsubP = null, D = null;
 const HERO = "/img/students.jpg";
 
-/* ===== Loading screen ===== */
+/* ===== Loading screen & Toasts ===== */
 const ldHTML = () => `<div class="ld-box"><div class="ld-mark"><i class="ld-ring"></i><span class="lg-i">${ico()}</span></div><span class="ld-t">Loading…</span></div>`;
 let ldN = 0, ldT0 = 0;
 function ldEl() {
@@ -97,7 +127,6 @@ async function loaderHide(min) {
   el.classList.remove("on");
   setTimeout(() => { if (ldN === 0) el.hidden = true; }, 280);
 }
-/* Shows the loading screen while fn runs. `delay` skips it for quick actions; `min` keeps it up long enough not to flash. */
 async function withLoader(fn, { text = "Loading…", min = 350, delay = 0 } = {}) {
   let timer = null, shown = false;
   const go = () => { shown = true; loaderShow(text); };
@@ -105,7 +134,6 @@ async function withLoader(fn, { text = "Loading…", min = 350, delay = 0 } = {}
   try { const r = await fn(); clearTimeout(timer); if (shown) await loaderHide(min); return r; }
   catch (e) { clearTimeout(timer); if (shown) loaderHide(0); throw e; }
 }
-/* Toasts stack at the top of the screen. While a dialog is open they live inside it, so they are never hidden behind it. */
 const TT_ICON = { err: "!", ok: "✓", info: "i" };
 function toast(text, kind = "info", title = "") {
   let box = $("#toasts");
@@ -120,9 +148,7 @@ function toast(text, kind = "info", title = "") {
   setTimeout(() => { el.classList.remove("in"); setTimeout(() => el.remove(), 260); }, kind === "err" ? 5500 : 3000);
 }
 const toastErr = (text, title = "Something went wrong") => toast(text, "err", title);
-// when a dialog closes, take the toasts back out of it so they stay visible
 document.addEventListener("close", e => { const b = $("#toasts"); if (b && e.target.tagName === "DIALOG" && e.target.contains(b)) document.body.appendChild(b); }, true);
-// shake + outline an input that caused an error
 function flag(el) {
   if (!el) return;
   el.classList.remove("bad"); void el.offsetWidth; el.classList.add("bad");
@@ -158,7 +184,7 @@ function afterRender(view) {
   calRestore();
 }
 
-/* ===== Friend context menu: right-click (or long-press on touch) a friend to invite or message them ===== */
+/* ===== Context menus (right-click or long-press on groups, friends, pills) ===== */
 let ctxEl = null;
 const closeCtx = () => { ctxEl?.remove(); ctxEl = null; };
 function showCtx(html, label, x, y, touch) {
@@ -171,11 +197,10 @@ function showCtx(html, label, x, y, touch) {
   ctxEl.style.top = Math.max(8, Math.min(top, innerHeight - r.height - 8)) + "px";
   ctxEl.querySelector(".ci:not([disabled])")?.focus();
 }
-/* Right-click (or long-press) a group: message it, open its schedule or copy its invite code. */
 function openGctx(x, y, gid, touch) {
   closeCtx();
   const g = S.groups.find(v => same(v.id, gid)); if (!g) return;
-  const c = colOf(g.id), n = (S.all[g.id] || []).length, unread = S.unread["g:" + g.id];
+  const c = hashPal(g.id), n = (S.all[g.id] || []).length, unread = S.unread["g:" + g.id];
   showCtx(`<div class="ctx-h">${esc(g.name)}</div>
     <button type="button" class="ci" role="menuitem" data-act="gchat" data-gid="${esc(g.id)}"><i class="ci-dot" style="background:${c[0]}"></i><span>Send message</span>${unread ? `<small>${unread} new</small>` : ""}</button>
     <button type="button" class="ci" role="menuitem" data-act="grp" data-id="${esc(g.id)}"><i class="ci-dot" style="background:${c[0]}"></i><span>Open schedule</span>${n ? `<small>${n} member${n > 1 ? "s" : ""}</small>` : ""}</button>
@@ -185,7 +210,7 @@ function openCtx(x, y, id, gid, touch) {
   closeCtx();
   const name = personName(id);
   const groups = S.groups.map(g => {
-    const c = colOf(g.id), dot = `<i class="ci-dot" style="background:${c[0]}"></i>`;
+    const c = hashPal(g.id), dot = `<i class="ci-dot" style="background:${c[0]}"></i>`;
     return (S.all[g.id] || []).some(m => same(m.id, id))
       ? `<button type="button" class="ci" role="menuitem" disabled>${dot}<span>${esc(g.name)}</span><small>Already in</small></button>`
       : `<button type="button" class="ci" role="menuitem" data-act="invto" data-id="${esc(id)}" data-gid="${esc(g.id)}">${dot}<span>${esc(g.name)}</span></button>`;
@@ -208,7 +233,7 @@ document.addEventListener("contextmenu", e => {
   const touch = e.pointerType === "touch";
   if (touch) { S.lp = true; setTimeout(() => { S.lp = false; }, 900); }
   let x = e.clientX, y = e.clientY;
-  if (!x && !y) { const r = b.getBoundingClientRect(); x = r.left + 28; y = r.bottom - 6; }   // opened from the keyboard
+  if (!x && !y) { const r = b.getBoundingClientRect(); x = r.left + 28; y = r.bottom - 6; }
   try { T.g ? openGctx(x, y, T.id, touch) : openCtx(x, y, T.id, T.gid, touch); } catch (err) { console.error(err); toastErr(err.message || String(err), "Couldn’t open the menu"); }
 });
 let lpT = 0, lpX = 0, lpY = 0;
@@ -217,7 +242,7 @@ document.addEventListener("pointerdown", e => {
   const T = ctxTarget(e.target); if (!T) return;
   lpX = e.clientX; lpY = e.clientY; clearTimeout(lpT);
   lpT = setTimeout(() => {
-    if (ctxEl) return;   // the browser's own long-press menu event already handled it
+    if (ctxEl) return;
     S.lp = true; setTimeout(() => { S.lp = false; }, 900);
     T.g ? openGctx(lpX, lpY, T.id, true) : openCtx(lpX, lpY, T.id, T.gid, true);
   }, 550);
@@ -236,12 +261,20 @@ document.addEventListener("keydown", e => {
 addEventListener("resize", closeCtx);
 document.addEventListener("scroll", e => { if (ctxEl && (e.target === document || e.target.classList?.contains("side"))) closeCtx(); }, true);
 
-/* Deterministic color per user ID so chat, sidebar, pills, and calendar always match */
-function colOf(id) {
-  const s = String(id || "");
+/* Unique color per member in active group + deterministic hash fallback (respects Dark/Light theme) */
+function hashPal(id) {
+  const p = pal(), s = String(id || "");
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return pal()[(h >>> 0) % PAL.length];
+  return p[(h >>> 0) % p.length];
+}
+function colOf(id) {
+  const p = pal();
+  if (S.user && id === S.user.id) return p[0];
+  const others = S.members.filter(m => !S.user || m.id !== S.user.id);
+  const idx = others.findIndex(m => m.id === id);
+  if (idx >= 0) return p[(idx + 1) % p.length];
+  return hashPal(id);
 }
 
 /* ===== Date & Recurrence Helpers ===== */
@@ -305,27 +338,71 @@ async function refresh() {
     if (dlg && !dlg.open) dlg.showModal();
   }
 }
-function freeRuns() {
+
+/* Computes both 100% Free runs and N-1 Almost Free runs */
+function computeAvailability() {
   syncHours();
-  const runs = [], M = 60, dates = weekDates();
+  const free = [], almost = [], M = 60, dates = weekDates();
+  const totalM = S.members.length;
   for (let col = 0; col < 7; col++) {
     const dt = dates[col], d = dowOf(dt);
-    const mine = S.blocks.filter(b => on(b) && activeOn(b, dt)).map(b => ({ s: Math.round(b.start_h * M), e: Math.round(b.end_h * M) }));
+    const dayBlocks = S.blocks
+      .filter(b => on(b) && activeOn(b, dt))
+      .map(b => ({ uid: b.user_id, title: parseMeta(b).label, s: Math.round(b.start_h * M), e: Math.round(b.end_h * M) }));
+
+    // 1. Everyone free
     let st = null;
     for (let m = H0 * M; m <= H1 * M; m++) {
-      const free = m < H1 * M && S.members.length && !mine.some(b => b.s <= m && b.e > m);
-      if (free && st === null) st = m;
-      if (!free && st !== null) {
+      const ok = m < H1 * M && totalM > 0 && !dayBlocks.some(b => b.s <= m && b.e > m);
+      if (ok && st === null) st = m;
+      if (!ok && st !== null) {
         if ((m - st) / M >= MINFREE) {
           const s = st / M, n = (m - st) / M;
-          runs.push({ key: `${isoDate(dt)}_${s}`, col, d, date: dt, s, n });
+          free.push({ key: `f_${isoDate(dt)}_${s}`, kind: "free", col, d, date: dt, s, n });
         }
         st = null;
       }
     }
+
+    // 2. Almost free (N - 1 members free; strictly 1 person busy)
+    if (totalM >= 2) {
+      let ast = null, curBlocker = null, curTitle = "";
+      for (let m = H0 * M; m <= H1 * M; m++) {
+        let busyUids = null, blocker = null, btitle = "";
+        if (m < H1 * M) {
+          busyUids = new Set();
+          for (const b of dayBlocks) {
+            if (b.s <= m && b.e > m) {
+              busyUids.add(b.uid);
+              blocker = b.uid;
+              btitle = b.title;
+            }
+          }
+        }
+        const isAlmost = busyUids && busyUids.size === 1;
+        if (isAlmost && ast === null) {
+          ast = m; curBlocker = blocker; curTitle = btitle;
+        } else if (isAlmost && blocker !== curBlocker) {
+          if ((m - ast) / M >= MINFREE) {
+            const s = ast / M, n = (m - ast) / M;
+            const bm = S.members.find(x => x.id === curBlocker);
+            almost.push({ key: `a_${isoDate(dt)}_${s}_${curBlocker}`, kind: "almost", col, d, date: dt, s, n, blockerId: curBlocker, blockerName: bm ? (bm.id === S.user.id ? "You" : bm.name) : "1 member", blockerTitle: curTitle });
+          }
+          ast = m; curBlocker = blocker; curTitle = btitle;
+        } else if (!isAlmost && ast !== null) {
+          if ((m - ast) / M >= MINFREE) {
+            const s = ast / M, n = (m - ast) / M;
+            const bm = S.members.find(x => x.id === curBlocker);
+            almost.push({ key: `a_${isoDate(dt)}_${s}_${curBlocker}`, kind: "almost", col, d, date: dt, s, n, blockerId: curBlocker, blockerName: bm ? (bm.id === S.user.id ? "You" : bm.name) : "1 member", blockerTitle: curTitle });
+          }
+          ast = null; curBlocker = null; curTitle = "";
+        }
+      }
+    }
   }
-  return runs;
+  return { free, almost };
 }
+
 function weekDates() {
   const t = new Date(), m = new Date(t.getFullYear(), t.getMonth(), t.getDate());
   if (S.dayOff === 0) m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
@@ -358,21 +435,23 @@ function render() {
     return;
   }
   const dates = weekDates(), me = S.user.id;
-  const runs = freeRuns(), best = runs.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0];
+  const avail = computeAvailability();
+  const scopedFree = S.focusCol !== null ? avail.free.filter(r => r.col === S.focusCol) : avail.free;
+  const best = scopedFree.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0];
   const g = S.groups.find(x => x.id === S.gid);
   const initial = esc(S.user.name[0].toUpperCase());
   const totalUnread = Object.values(S.unread).reduce((a, b) => a + b, 0);
   const inv = S.newGroupInvite;
   root.innerHTML = `${DEMO ? '<div class="demo">Demo mode: no backend connected. Data stays in this browser.</div>' : ""}
-  <div class="app mtab-${S.mTab}">${sidebar(me)}<main class="main"><div class="bar"><div class="logo"><span class="lg">${ico("cal")}</span>Unitime</div>
+  <div class="app mtab-${S.mTab}">${sidebar(me)}<main class="main"><div class="bar"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
   <div class="bar-r"><button type="button" class="ibtn" data-act="theme" aria-label="Appearance and themes" title="Appearance">${swIcon()}</button><button class="me" data-act="out" aria-label="Sign out"><span>Sign out</span><i>${initial}</i></button></div></div>
   <div class="hello"><h1>Welcome, ${esc(S.user.name.split(" ")[0])}</h1><p>Switch between your groups to compare schedules.</p></div><div class="top"><button type="button" class="dt-btn" data-act="pickwk" title="Pick a starting date">${dates[0].toLocaleDateString("en", { month: "short", day: "numeric" })} – ${dates[6].toLocaleDateString("en", { month: "short", day: "numeric" })}<input type="date" id="wkPick" aria-label="Choose starting date"></button>${S.dayOff !== 0 ? '<button type="button" class="wkb-now" data-act="wknow">Today</button>' : ""}${g ? liveChip() : ""}
   ${g ? '<button class="cta desk-add" data-act="add">+ Add class / busy time</button>' : ""}</div>
   <div class="tabs">${S.groups.map(x => `<button class="tab ${x.id === S.gid ? "on" : ""}" data-act="grp" data-id="${x.id}" aria-haspopup="menu" title="Right-click for options">${esc(x.name)}</button>`).join("")}<button class="tab" data-act="newg" aria-label="Create or join a group">+</button></div>
-  <div class="card">${!g ? `<div class="empty"><img src="${HERO}" alt="Friends laughing together"><div><h3>Start your barkada</h3><p>Create a group, or join a friend’s with an invite code. Everyone’s free hours will show up here.</p><button class="cta" data-act="newg">Create or join a group</button></div></div>` : `<div id="cal">${calHTML()}</div>`}</div>
+  <div class="card">${!g ? `<div class="empty"><img src="${HERO}" alt="Friends laughing together"><div><h3>Start your barkada</h3><p>Create a group, or join a friend’s with an invite code. Everyone’s free hours will show up here.</p><button class="cta" data-act="newg">Create or join a group</button></div></div>` : `<div id="cal">${calHTML(avail)}</div>`}</div>
   <div id="bp">${bestHTML(best)}</div>
   ${g ? `<p class="invite">Invite friends with code <button type="button" class="code-btn" data-act="copycode" data-code="${esc(g.invite_code)}" title="Click to copy invite code">${esc(g.invite_code)}</button> · ${S.members.length} member${S.members.length > 1 ? "s" : ""}</p>` : ""}
-  ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(runs)}</div>
+  ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" style="margin:10px 12px" role="status">${esc(S.msg.t)}</div>` : ""}</main>${rightPanel(avail)}</div>
   <nav class="mnav" aria-label="Main navigation">
     <button type="button" class="mni ${S.mTab === "sched" ? "on" : ""}" data-act="mtab" data-t="sched">${ico()}<span>Schedule</span></button>
     <button type="button" class="mni ${S.mTab === "free" ? "on" : ""}" data-act="mtab" data-t="free">${icoSpark()}<span>Free</span></button>
@@ -426,6 +505,7 @@ function render() {
   <div class="acts"><button class="cta ghost" type="button" data-act="close">Close</button></div></dialog>`;
   afterRender("app");
 }
+
 const DN = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], av = (n, c) => `<span class="av" style="background:${c[1]};color:${c[2]}">${esc(n.slice(0, 2))}</span>`;
 function sidebar(me) {
   const seen = new Map();
@@ -433,26 +513,47 @@ function sidebar(me) {
   S.groups.forEach(g => (S.all[g.id] || []).forEach(m => { if (m.id !== me) seen.set(m.id, { ...m, gid: g.id }); }));
   const curG = S.groups.find(x => x.id === S.gid);
   return `<aside class="side"><div class="logo"><span class="lg">${ico()}</span>Unitime</div>
-  <div class="sl">Groups</div>${S.groups.map(g => `<button class="gi ${g.id === S.gid ? "on" : ""}" data-act="grp" data-id="${g.id}" aria-haspopup="menu" title="Right-click for options">${av(g.name, colOf(g.id))}<span>${esc(g.name)}<small>${(S.all[g.id] || []).length} members</small></span></button>`).join("")}
+  <div class="sl">Groups</div>${S.groups.map(g => `<button class="gi ${g.id === S.gid ? "on" : ""}" data-act="grp" data-id="${g.id}" aria-haspopup="menu" title="Right-click for options">${av(g.name, hashPal(g.id))}<span>${esc(g.name)}<small>${(S.all[g.id] || []).length} members</small></span></button>`).join("")}
   <button class="gi" data-act="newg"><span class="av ic">+</span><span>New or join</span></button>
-  ${curG ? `<div class="sl">Group Chat</div><button class="gi" data-act="gchat" data-gid="${curG.id}" aria-haspopup="menu" title="Right-click for options">${av(curG.name, colOf(curG.id))}<span>${esc(curG.name)}<small>${S.members.length} members</small></span>${S.unread["g:" + curG.id] ? `<span class="dot">${S.unread["g:" + curG.id]}</span>` : ""}</button>` : ""}
+  ${curG ? `<div class="sl">Group Chat</div><button class="gi" data-act="gchat" data-gid="${curG.id}" aria-haspopup="menu" title="Right-click for options">${av(curG.name, hashPal(curG.id))}<span>${esc(curG.name)}<small>${S.members.length} members</small></span>${S.unread["g:" + curG.id] ? `<span class="dot">${S.unread["g:" + curG.id]}</span>` : ""}</button>` : ""}
   <div class="sl">Friends</div>${[...seen.values()].map(m => `<button class="gi" data-act="chat" data-id="${m.id}" data-gid="${m.gid || ""}" aria-label="Chat with ${esc(m.name)}" aria-haspopup="menu" title="Right-click for options">${av(m.name, colOf(m.id))}<span>${esc(m.name)}</span>${S.unread[m.id] ? `<span class="dot">${S.unread[m.id]}</span>` : ""}</button>`).join("") || '<p class="hint">Add friends, or join a group, and they show up here.</p>'}
   <button class="gi" data-act="addf"><span class="av ic">+</span><span>Add friend${S.fr.incoming.length ? `<small>${S.fr.incoming.length} request${S.fr.incoming.length > 1 ? "s" : ""} waiting</small>` : ""}</span>${S.fr.incoming.length ? `<span class="dot">${S.fr.incoming.length}</span>` : ""}</button></aside>`;
 }
-function rightPanel(runs) {
+
+function rightPanel(avail) {
   if (!S.gid) return '<aside class="right"></aside>';
-  const filtered = runs.filter(r => r.n >= S.minFreeH);
+  const { free, almost } = avail || computeAvailability();
+  const dayScopedFree = S.focusCol !== null ? free.filter(r => r.col === S.focusCol) : free;
+  const dayScopedAlmost = S.focusCol !== null ? almost.filter(r => r.col === S.focusCol) : almost;
+
+  const filtered = dayScopedFree.filter(r => r.n >= S.minFreeH);
   const list = filtered.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s);
+  const almostList = dayScopedAlmost.filter(r => r.n >= S.minFreeH).slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s);
+
   const tot = list.reduce((t, r) => t + r.n, 0);
   const longestKey = list[0]?.key || "";
-  const activeSlot = list.find(r => r.key === S.pickedSlot) || list[0];
-  const visible = S.showAllFree ? list : list.slice(0, 5);
+  const allCombined = [...list, ...(S.showAlmost ? almostList : [])];
+  const activeSlot = allCombined.find(r => r.key === S.pickedSlot) || list[0] || (S.showAlmost ? almostList[0] : null);
+  const visible = S.showAllFree ? list : list.slice(0, 4);
   const lab = r => `${DN[r.d]} ${r.date.getDate()} · ${fmt(r.s)}–${fmt(r.s + r.n)}`;
+
+  const dates = weekDates();
+  const dayBanner = S.focusCol !== null
+    ? `<div class="day-scope-pill"><span>Showing <b>${DN[dowOf(dates[S.focusCol])]} ${dates[S.focusCol].getDate()}</b> only</span><button type="button" data-act="clearday">All days</button></div>`
+    : "";
+
   const filters = [[0.5, "All"], [1, "1h+"], [2, "2h+"], [4, "4h+"]]
     .map(([h, lbl]) => `<button type="button" class="fchip ${S.minFreeH === h ? "on" : ""}" data-act="fmin" data-h="${h}">${lbl}</button>`)
     .join("");
-  const inviteTxt = activeSlot ? `Hey! Everyone's free ${lab(activeSlot)} (${dur(activeSlot.n)}). Want to hang out? (via Unitime)` : "";
+
+  const inviteTxt = activeSlot
+    ? (activeSlot.kind === "almost"
+      ? `Hey! ${S.members.length - 1}/${S.members.length} of us are free ${lab(activeSlot)} (${dur(activeSlot.n)}) — only ${activeSlot.blockerName} has ${activeSlot.blockerTitle}. Can we make this work? (via Unitime)`
+      : `Hey! Everyone's free ${lab(activeSlot)} (${dur(activeSlot.n)}). Want to hang out? (via Unitime)`)
+    : "";
+
   return `<aside class="right" id="rp"><h2>Free together</h2><p>${dur(tot)} across ${list.length} slot${list.length === 1 ? "" : "s"}, all ${S.members.length} of you</p>
+  ${dayBanner}
   <div class="fchips" role="group" aria-label="Minimum duration">${filters}</div>
   <div class="slots-list">${visible.map(r => {
     const isLongest = r.key === longestKey;
@@ -461,15 +562,27 @@ function rightPanel(runs) {
       <div><b>${lab(r)}</b><span>${dur(r.n)}</span></div>
       ${isLongest ? '<span class="tag">LONGEST</span>' : (isPicked ? '<span class="tag sel-tag">SELECTED</span>' : "")}
     </button>`;
-  }).join("") || '<p style="margin-top:12px">No free slots match this filter.</p>'}</div>
-  ${list.length > 5 ? `<button type="button" class="more-btn" data-act="togmore">${S.showAllFree ? "Show less" : `+ ${list.length - 5} more slots`}</button>` : ""}
+  }).join("") || '<p style="margin-top:12px">No 100% free slots match this filter.</p>'}</div>
+  ${list.length > 4 ? `<button type="button" class="more-btn" data-act="togmore">${S.showAllFree ? "Show less" : `+ ${list.length - 4} more slots`}</button>` : ""}
+  ${S.members.length >= 2 ? `<div class="af-head">
+    <span>Almost free (${S.members.length - 1}/${S.members.length})</span>
+    <button type="button" class="af-tog ${S.showAlmost ? "on" : ""}" data-act="togalmost">${S.showAlmost ? "Hide" : "Show"} (${almostList.length})</button>
+  </div>` : ""}
+  ${S.members.length >= 2 && S.showAlmost ? `<div class="slots-list af-list">${almostList.slice(0, 4).map(r => {
+    const isPicked = activeSlot && r.key === activeSlot.key;
+    return `<div class="slot almost ${isPicked ? "sel" : ""}" data-act="pickslot" data-k="${r.key}" data-date="${isoDate(r.date)}" role="button" tabindex="0">
+      <div><b>${lab(r)}</b><span>${dur(r.n)} · Only <b>${esc(r.blockerName)}</b> (${esc(r.blockerTitle)})</span></div>
+      ${r.blockerId !== S.user.id ? `<button type="button" class="ping-btn" data-act="chat" data-id="${r.blockerId}" title="Message ${esc(r.blockerName)}">Ping</button>` : '<span class="tag af-tag">YOU</span>'}
+    </div>`;
+  }).join("") || '<p class="hint" style="margin:6px 0">No almost-free gaps found.</p>'}</div>` : ""}
   ${activeSlot ? `<div class="rp-acts">
     <button class="btn" data-act="propose" data-t="${esc(inviteTxt)}">Copy hangout invite</button>
     <button class="btn ghost-btn" data-act="sendhangout" data-t="${esc(inviteTxt)}">Send to group chat</button>
   </div>` : ""}</aside>`;
 }
+
 const eye = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
-const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c0 1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
+const ico = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10H3m13-8v4M8 2v4M7.8 22h8.4c1.7 0 2.5 0 3.2-.3a3 3 0 0 0 1.3-1.3c.3-.6.3-1.5.3-3.2V8.8c0-1.7 0-2.5-.3-3.2a3 3 0 0 0-1.3-1.3C18.7 4 17.9 4 16.2 4H7.8c-1.7 0-2.5 0-3.2.3a3 3 0 0 0-1.3 1.3C3 6.3 3 7.1 3 8.8v8.4c1.7 0 2.5.3 3.2a3 3 0 0 0 1.3 1.3c.6.3 1.5.3 3.2.3Z"/></svg>';
 const icoSpark = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>';
 const icoChat = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>';
 const icoUsers = () => '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
@@ -533,19 +646,52 @@ function checkTimes(s, en) {
 }
 const clash = (cand, s, e, ignore) => mine().some(o => on(o) && !same(o.id, ignore) && blocksOverlap(cand, o) && o.start_h < e && o.end_h > s);
 
-function calHTML() {
+function dayBestBannerHTML(col, avail) {
+  if (col === null || col === undefined) return "";
+  const dates = weekDates(), dt = dates[col];
+  if (!dt) return "";
+  const dow = dowOf(dt);
+  const { free, almost } = avail || computeAvailability();
+  const dayFree = free.filter(r => r.col === col).sort((a, b) => b.n - a.n || a.s - b.s);
+  const dayAlmost = almost.filter(r => r.col === col).sort((a, b) => b.n - a.n || a.s - b.s);
+  const isPinned = S.focusCol === col;
+  let body = "";
+  if (dayFree.length) {
+    const b = dayFree[0];
+    body = `Best on <b>${DN[dow]} ${dt.getDate()}</b>: <span class="db-win">${fmt(b.s)}–${fmt(b.s + b.n)}</span> <small>(${dur(b.n)} · all ${S.members.length} free)</small>`;
+  } else if (dayAlmost.length) {
+    const b = dayAlmost[0];
+    body = `No 100% free slot on <b>${DN[dow]} ${dt.getDate()}</b> · Almost free: <span class="db-win af">${fmt(b.s)}–${fmt(b.s + b.n)}</span> <small>(only ${esc(b.blockerName)} busy)</small>`;
+  } else {
+    body = `No shared free windows on <b>${DN[dow]} ${dt.getDate()}</b>`;
+  }
+  return `<div class="day-best-bar ${isPinned ? "pinned" : ""}">
+    <span>${body}</span>
+    ${isPinned ? `<button type="button" data-act="clearday">Clear day filter</button>` : `<small class="db-tip">Click day header to pin</small>`}
+  </div>`;
+}
+
+function calHTML(avail) {
   syncHours();
-  const me = S.user.id, dates = weekDates(), todayStr = new Date().toDateString(), runs = freeRuns(), mineView = S.who === me;
+  const me = S.user.id, dates = weekDates(), todayStr = new Date().toDateString(), mineView = S.who === me;
+  const { free: runs, almost: almostRuns } = avail || computeAvailability();
   const whoCol = colOf(S.who || me);
   const whoMember = S.members.find(m => m.id === S.who);
   const whoLabel = mineView ? "Your busy slots" : `${esc(whoMember?.name || "Member")}'s busy slots`;
+  const activeCol = S.focusCol !== null ? S.focusCol : S.hoverCol;
+
   const orderedMembers = S.members.slice().sort((a, b) => {
     if (a.id === me) return -1;
     if (b.id === me) return 1;
     return lastEditTs(b.id) - lastEditTs(a.id);
   });
-  const pills = orderedMembers.map(m => { const c = colOf(m.id); return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}" style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`; }).join("");
+  const pills = orderedMembers.map(m => {
+    const c = colOf(m.id);
+    const hasMenu = m.id !== me ? ' aria-haspopup="menu" title="Right-click for options"' : "";
+    return `<button class="pc ${m.id === S.who ? "on" : ""}" data-act="who" data-id="${m.id}"${hasMenu} style="--c:${c[0]};--bg:${c[1]};--tx:${c[2]}"><i></i>${m.id === me ? "You" : esc(m.name)}${m.id !== me && S.online.has(m.id) ? '<u class="ol" title="Online now"></u>' : ""}</button>`;
+  }).join("");
   const toggle24 = `<button class="pc ${H0 === 0 ? "on" : ""}" data-act="tog24" style="--c:var(--sub);--bg:var(--busy);--tx:var(--ink);margin-left:auto" title="Switch between 6am–10pm and full 24-hour view">${H0 === 0 ? "24h: ON" : "24h"}</button>`;
+
   const blk = b => {
     const c = colOf(b.user_id), off = !on(b), fl = S.flash[b.id] ? " flash" : "", tm = fmtR(b.start_h, b.end_h);
     const meta = parseMeta(b), label = esc(meta.label), badge = meta.kind === "once" ? " · 1x" : "";
@@ -561,32 +707,44 @@ function calHTML() {
     }
     return off ? "" : `<div class="b gray${fl}" style="${st}"></div>`;
   };
+
   const html = `<div class="pcs" role="group" aria-label="Highlight a person">${pills}${toggle24}</div>
-  <p class="edit-hint">${mineView ? "Drag across a day to add a one-time slot, or use <b>+ Add class / busy time</b> for recurring schedules." : "Select <b>You</b> to edit your own schedule.<br><br>"}</p>
+  <p class="edit-hint">${mineView ? "Drag across a day to add a one-time slot, or click any <b>day header</b> to highlight that day's best time." : "Select <b>You</b> to edit your schedule, or click any <b>day header</b> to highlight that day.<br><br>"}</p>
+  <div id="dayBestSlot">${dayBestBannerHTML(activeCol, avail)}</div>
   <div class="cal-win" id="calwin"><div class="row dh-row"><div class="wk-nav"><button type="button" class="wkb" data-act="day" data-d="-1" aria-label="Previous day">‹</button></div>${dates.map((dt, i) => {
     const dow = dowOf(dt);
-    return `<div class="dh"><small>${DAYS[dow]}</small><span class="${dt.toDateString() === todayStr ? "td" : ""}">${dt.getDate()}</span>${i === 6 ? '<button type="button" class="wkb wkb-r" data-act="day" data-d="1" aria-label="Next day">›</button>' : ""}</div>`;
+    const isFocus = S.focusCol === i;
+    return `<div class="dh dh-click ${isFocus ? "focus" : ""}" data-act="focusday" data-col="${i}" role="button" tabindex="0" title="Click to highlight ${DAYS[dow]} ${dt.getDate()}"><small>${DAYS[dow]}</small><span class="${dt.toDateString() === todayStr ? "td" : ""}">${dt.getDate()}</span>${i === 6 ? '<button type="button" class="wkb wkb-r" data-act="day" data-d="1" aria-label="Next day">›</button>' : ""}</div>`;
   }).join("")}</div>
   <div class="row gb" style="--rows:${H1 - H0}"><div class="times">${Array.from({ length: H1 - H0 }, (_, i) => `<span>${fmt(H0 + i)}</span>`).join("")}</div>
   ${dates.map((dt, col) => {
     const d = dowOf(dt), ds = isoDate(dt);
-    return `<div class="day${mineView ? " edit" : ""}" data-d="${d}" data-date="${ds}">${S.blocks.filter(b => activeOn(b, dt)).map(blk).join("")}${runs.filter(r => r.col === col).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">Free</div>`).join("")}</div>`;
+    const colCls = S.focusCol !== null ? (S.focusCol === col ? " day-focus" : " day-dim") : "";
+    const freeHTML = runs.filter(r => r.col === col).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">${r.n >= 1 ? "Free" : ""}</div>`).join("");
+    const almostHTML = (S.showAlmost && S.members.length >= 2)
+      ? almostRuns.filter(r => r.col === col).map(r => `<div class="almost-free" style="--s:${r.s - H0};--n:${r.n}" title="${S.members.length - 1}/${S.members.length} free · Only ${esc(r.blockerName)} has ${esc(r.blockerTitle)}">${r.n >= 1 ? `${S.members.length - 1}/${S.members.length} · ${esc(r.blockerName)}` : ""}</div>`).join("")
+      : "";
+    return `<div class="day${mineView ? " edit" : ""}${colCls}" data-col="${col}" data-d="${d}" data-date="${ds}">${S.blocks.filter(b => activeOn(b, dt)).map(blk).join("")}${freeHTML}${almostHTML}</div>`;
   }).join("")}</div></div>
   <div class="leg">
     <span><i style="background:${whoCol[1]};border-left:3px solid ${whoCol[0]}"></i>${whoLabel}</span>
-    <span><i style="background:var(--busy);border-left:3px solid var(--busy-bd)"></i>Other members busy</span>
-    <span><i style="background:var(--free-bg);border:1px dashed var(--free)"></i>All ${S.members.length} free (30m+)</span>
+    <span><i style="background:var(--busy);border-left:3px solid var(--busy-bd)"></i>Others busy</span>
+    <span><i style="background:var(--free-bg);border:1px dashed var(--free)"></i>All ${S.members.length} free</span>
+    ${S.members.length >= 2 ? `<span><i style="background:#FEF3C7;border:1px dashed #D97706"></i>Almost free (${S.members.length - 1}/${S.members.length})</span>` : ""}
   </div>`;
   S.flash = {};
   return html;
 }
+
 function paintLive() {
   const cal = $("#cal"); if (!cal) return;
-  cal.innerHTML = calHTML();
+  const avail = computeAvailability();
+  cal.innerHTML = calHTML(avail);
   calRestore();
-  const runs = freeRuns(), rp = $("#rp"), bp = $("#bp"), lv = $("#lv");
-  if (rp) rp.outerHTML = rightPanel(runs);
-  if (bp) bp.innerHTML = bestHTML(runs.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0]);
+  const rp = $("#rp"), bp = $("#bp"), lv = $("#lv");
+  const scopedFree = S.focusCol !== null ? avail.free.filter(r => r.col === S.focusCol) : avail.free;
+  if (rp) rp.outerHTML = rightPanel(avail);
+  if (bp) bp.innerHTML = bestHTML(scopedFree.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0]);
   if (lv) lv.outerHTML = liveChip();
 }
 const live = () => { if (D) S.pend = true; else paintLive(); };
@@ -664,7 +822,7 @@ function openEdit(id) {
 /* ===== 5. Events ===== */
 const run = async fn => { try { S.msg = null; await fn(); } catch (e) { S.msg = { t: e.message || String(e), err: true }; render(); } };
 document.addEventListener("click", e => {
-  if (S.lp) { S.lp = false; e.preventDefault(); e.stopPropagation(); return; }   // click that ends a long-press
+  if (S.lp) { S.lp = false; e.preventDefault(); e.stopPropagation(); return; }
   const inCtx = !!e.target.closest(".ctx"); if (ctxEl && !inCtx) closeCtx();
   const t = e.target.closest("[data-act]"); if (!t) return;
   const a = t.dataset.act, id = t.dataset.id;
@@ -676,9 +834,9 @@ document.addEventListener("click", e => {
     finally { S.out = false; }
     render();
   }, { text: "Signing out…", min: 450 }));
-  else if (a === "grp") { S.gid = id; S.mTab = "sched"; S.pickedSlot = null; S.showAllFree = false; run(() => withLoader(refresh, { text: "Loading group…", min: 250, delay: 120 })); }
+  else if (a === "grp") { S.gid = id; S.mTab = "sched"; S.pickedSlot = null; S.showAllFree = false; S.focusCol = null; run(() => withLoader(refresh, { text: "Loading group…", min: 250, delay: 120 })); }
   else if (a === "mtab") { S.mTab = t.dataset.t; render(); }
-  else if (a === "chat") run(() => withLoader(() => openChat(id, t.dataset.gid), { text: "Opening chat…", min: 200, delay: 150 }));
+  else if (a === "chat") { e.stopPropagation(); run(() => withLoader(() => openChat(id, t.dataset.gid), { text: "Opening chat…", min: 200, delay: 150 })); }
   else if (a === "gchat") run(() => withLoader(() => openGroupChat(t.dataset.gid || S.gid), { text: "Opening chat…", min: 200, delay: 150 }));
   else if (a === "cclose") closeChat();
   else if (a === "pw") { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; t.setAttribute("aria-label", i.type === "password" ? "Show password" : "Hide password"); }
@@ -696,6 +854,14 @@ document.addEventListener("click", e => {
   else if (a === "ccode") { navigator.clipboard?.writeText(t.dataset.code).catch(() => {}); toast("Invite code copied: " + t.dataset.code, "ok"); }
   else if (a === "fmin") { S.minFreeH = +t.dataset.h; S.showAllFree = false; paintLive(); }
   else if (a === "togmore") { S.showAllFree = !S.showAllFree; paintLive(); }
+  else if (a === "togalmost") { S.showAlmost = !S.showAlmost; paintLive(); }
+  else if (a === "focusday") {
+    const c = +t.dataset.col;
+    S.focusCol = S.focusCol === c ? null : c;
+    S.showAllFree = false;
+    paintLive();
+  }
+  else if (a === "clearday") { S.focusCol = null; S.hoverCol = null; paintLive(); }
   else if (a === "pickslot") {
     S.pickedSlot = t.dataset.k;
     if (t.dataset.date) {
@@ -720,13 +886,15 @@ document.addEventListener("click", e => {
   else if (a === "who") { S.who = id; paintLive(); }
   else if (a === "tog24") { S.full24 = !S.full24; paintLive(); }
   else if (a === "day") {
+    e.stopPropagation();
     const first = weekDates()[0], today = new Date(), base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     first.setDate(first.getDate() + +t.dataset.d);
     const diff = Math.round((first - base) / 864e5);
     S.dayOff = diff === -((base.getDay() + 6) % 7) ? 0 : diff;
+    S.focusCol = null;
     render();
   }
-  else if (a === "wknow") { S.dayOff = 0; render(); }
+  else if (a === "wknow") { S.dayOff = 0; S.focusCol = null; render(); }
   else if (a === "pickwk") { const inp = $("#wkPick"); if (inp?.showPicker) inp.showPicker(); else inp?.focus(); }
   else if (a === "akind") { S.addKind = t.dataset.k; setKindUI("a", S.addKind); }
   else if (a === "ekind") { S.editKind = t.dataset.k; setKindUI("e", S.editKind); }
@@ -738,7 +906,7 @@ document.addEventListener("click", e => {
     await mutate(id, { enabled: next });
   });
   else if (a === "delb") run(async () => { const d = $("#dEdit"); await removeBlock(d.dataset.id); d.close(); });
-  else if (a === "newg") { $("#dGrp").showModal(); }
+  else if (a === "newg") $("#dGrp").showModal();
   else if (a === "addf") { $("#dFriend").showModal(); loadFriends(); }
   else if (a === "invto") (async () => {
     const g = S.groups.find(x => same(x.id, t.dataset.gid)); if (!g) return;
@@ -760,6 +928,19 @@ document.addEventListener("click", e => {
   else if (a === "fdel") api.removeFriend(id).then(loadFriends).catch(x => fnote(x.message || String(x), true, "Couldn’t update friends"));
   else if (a === "close") t.closest("dialog").close();
 });
+
+/* Hover over any day column or day header to preview that day's best free window */
+document.addEventListener("pointerover", e => {
+  if (S.focusCol !== null || !S.gid) return;
+  const colEl = e.target.closest?.("[data-col]");
+  const nextCol = colEl ? +colEl.dataset.col : null;
+  if (nextCol !== S.hoverCol) {
+    S.hoverCol = nextCol;
+    const slot = $("#dayBestSlot");
+    if (slot) slot.innerHTML = dayBestBannerHTML(S.hoverCol);
+  }
+});
+
 document.addEventListener("input", e => {
   if (e.target.id !== "accC") return;
   PREF.accent = e.target.value; wr("unitime_accent", PREF.accent); applyTheme();
@@ -772,6 +953,7 @@ document.addEventListener("change", e => {
   const today = new Date(), base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const diff = Math.round((picked - base) / 864e5);
   S.dayOff = diff === -((base.getDay() + 6) % 7) ? 0 : diff;
+  S.focusCol = null;
   render();
 });
 document.addEventListener("submit", e => {
@@ -989,7 +1171,7 @@ async function openGroupChat(gid) {
   const g = S.groups.find(x => x.id === gid);
   C.kind = "group"; C.peer = null; C.gid = gid; C.name = g ? g.name : "Group chat";
   C.msgs = await loadGroupMsgs(gid);
-  mountChatBox(C.name, `${S.members.length} member${S.members.length > 1 ? "s" : ""}`, colOf(gid));
+  mountChatBox(C.name, `${S.members.length} member${S.members.length > 1 ? "s" : ""}`, hashPal(gid));
 }
 function mountChatBox(title, sub, pal) {
   let el = $("#chat"); if (!el) { el = document.createElement("div"); el.id = "chat"; document.body.appendChild(el); }
@@ -1031,7 +1213,6 @@ async function boot() {
   } else render();
 }
 if (!DEMO) sb.auth.onAuthStateChange(ev => {
-  // Signed out somewhere else (another tab, expired or revoked session): clean up and say so instead of failing silently.
   if (ev !== "SIGNED_OUT" || !S.user || S.out) return;
   unsub?.(); unsubB?.(); unsubP?.(); unsubF?.(); S.pgid = null; closeChat(); closeCtx();
   S.user = null; S.gid = null; S.mode = "in"; S.calHour = null;
