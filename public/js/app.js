@@ -37,6 +37,37 @@ const fmtR = (a, b) => {
   return ap(a) === ap(b) ? `${t(a)}–${t(b)}${ap(b)}` : `${t(a)}${ap(a)}–${t(b)}${ap(b)}`;
 };
 
+/* ===== Smart Best-Time Scoring Algorithm ===== */
+function scoreSlot(r, dayBlocks = []) {
+  const s = r.s, e = r.s + r.n;
+  // 1. Usable hangout duration (full weight up to 3.5h, diminishing returns past 4h so 16h empty days don't auto-win)
+  const effectiveH = Math.min(r.n, 3.5) + Math.max(0, r.n - 3.5) * 0.18;
+  let score = effectiveH * 22;
+
+  // 2. Prime social hours overlap (10:00am – 9:00pm)
+  const primeStart = 10, primeEnd = 21;
+  const primeOverlap = Math.max(0, Math.min(e, primeEnd) - Math.max(s, primeStart));
+  score += primeOverlap * 10;
+
+  // 3. Penalty for early-morning (before 8am) or late-night (after 10pm) start
+  if (s < 8) score -= (8 - s) * 12;
+  if (e > 22) score -= (e - 22) * 10;
+
+  // 4. Transition comfort: small bonus if not squeezed tightly between two classes
+  const tightBefore = dayBlocks.some(b => Math.abs(b.e - s * 60) <= 15);
+  const tightAfter = dayBlocks.some(b => Math.abs(b.s - e * 60) <= 15);
+  if (!tightBefore) score += 4;
+  if (!tightAfter) score += 4;
+
+  // 5. Gentle recency preference (earlier in the week breaks close ties)
+  score -= r.col * 1.2;
+
+  // Human-readable smart tag reason
+  const mid = (s + e) / 2;
+  const timeLabel = mid < 12 ? "Morning window" : mid < 17 ? "Prime afternoon" : mid < 21 ? "Prime evening" : "Late window";
+  return { ...r, score: Math.round(score * 10) / 10, reason: `${timeLabel} · ${dur(r.n)}` };
+}
+
 /* ===== Themes & Accent ===== */
 const THEMES = [
   { id: "light", name: "Light", dark: false, sw: ["#E9EDF9", "#FFFFFF", "#4F5FE0"] },
@@ -125,9 +156,9 @@ async function loaderHide(min) {
   if (ldN > 0) return;
   const el = $("#ld"); if (!el) return;
   el.classList.remove("on");
-  setTimeout(() => { if (ldN === 0) el.hidden = true; }, 280);
+  setTimeout(() => { if (ldN === 0) el.hidden = true; }, 380);
 }
-async function withLoader(fn, { text = "Loading…", min = 350, delay = 0 } = {}) {
+async function withLoader(fn, { text = "Loading…", min = 650, delay = 0 } = {}) {
   let timer = null, shown = false;
   const go = () => { shown = true; loaderShow(text); };
   if (delay) timer = setTimeout(go, delay); else go();
@@ -339,7 +370,7 @@ async function refresh() {
   }
 }
 
-/* Computes both 100% Free runs and N-1 Almost Free runs */
+/* Computes 100% Free runs (scored with smart algorithm) and N-1 Almost Free runs (only when group >= 3) */
 function computeAvailability() {
   syncHours();
   const free = [], almost = [], M = 60, dates = weekDates();
@@ -358,14 +389,14 @@ function computeAvailability() {
       if (!ok && st !== null) {
         if ((m - st) / M >= MINFREE) {
           const s = st / M, n = (m - st) / M;
-          free.push({ key: `f_${isoDate(dt)}_${s}`, kind: "free", col, d, date: dt, s, n });
+          free.push(scoreSlot({ key: `f_${isoDate(dt)}_${s}`, kind: "free", col, d, date: dt, s, n }, dayBlocks));
         }
         st = null;
       }
     }
 
-    // 2. Almost free (N - 1 members free; strictly 1 person busy)
-    if (totalM >= 2) {
+    // 2. Almost free (N - 1 members free; strictly 1 person busy; only triggers when group has >= 3 members)
+    if (totalM >= 3) {
       let ast = null, curBlocker = null, curTitle = "";
       for (let m = H0 * M; m <= H1 * M; m++) {
         let busyUids = null, blocker = null, btitle = "";
@@ -386,14 +417,14 @@ function computeAvailability() {
           if ((m - ast) / M >= MINFREE) {
             const s = ast / M, n = (m - ast) / M;
             const bm = S.members.find(x => x.id === curBlocker);
-            almost.push({ key: `a_${isoDate(dt)}_${s}_${curBlocker}`, kind: "almost", col, d, date: dt, s, n, blockerId: curBlocker, blockerName: bm ? (bm.id === S.user.id ? "You" : bm.name) : "1 member", blockerTitle: curTitle });
+            almost.push(scoreSlot({ key: `a_${isoDate(dt)}_${s}_${curBlocker}`, kind: "almost", col, d, date: dt, s, n, blockerId: curBlocker, blockerName: bm ? (bm.id === S.user.id ? "You" : bm.name) : "1 member", blockerTitle: curTitle }, dayBlocks));
           }
           ast = m; curBlocker = blocker; curTitle = btitle;
         } else if (!isAlmost && ast !== null) {
           if ((m - ast) / M >= MINFREE) {
             const s = ast / M, n = (m - ast) / M;
             const bm = S.members.find(x => x.id === curBlocker);
-            almost.push({ key: `a_${isoDate(dt)}_${s}_${curBlocker}`, kind: "almost", col, d, date: dt, s, n, blockerId: curBlocker, blockerName: bm ? (bm.id === S.user.id ? "You" : bm.name) : "1 member", blockerTitle: curTitle });
+            almost.push(scoreSlot({ key: `a_${isoDate(dt)}_${s}_${curBlocker}`, kind: "almost", col, d, date: dt, s, n, blockerId: curBlocker, blockerName: bm ? (bm.id === S.user.id ? "You" : bm.name) : "1 member", blockerTitle: curTitle }, dayBlocks));
           }
           ast = null; curBlocker = null; curTitle = "";
         }
@@ -427,7 +458,7 @@ function render() {
     ${S.msg ? `<div class="msg ${S.msg.err ? "err" : ""}" role="status">${esc(S.msg.t)}</div>` : ""}</div>
     <p class="foot">${up ? "Already have an account?" : "New to Unitime?"} <button class="lnk" data-act="mode" data-m="${up ? "in" : "up"}">${up ? "Sign in" : "Create an account"}</button></p></section>
     <aside class="ap-photo"><img class="hero" src="${HERO}" alt="Students laughing together on a staircase">
-    <div class="fc fc1"><i class="dotg"></i><div><b>Free together</b><span>Sun · 8am–12pm · 4 hrs</span></div><em class="tag">LONGEST</em></div>
+    <div class="fc fc1"><i class="dotg"></i><div><b>Free together</b><span>Sun · 1pm–5pm · 4 hrs</span></div><em class="tag">BEST PICK</em></div>
     <div class="fc fc2"><div class="mw">${["M","T","W","T","F","S","S"].map((d, i) => `<span><small>${d}</small><i style="height:${[30,22,36,26,32,20,12][i]}px;background:${pal()[i % 4][1]};border-left:3px solid ${pal()[i % 4][0]}"></i></span>`).join("")}</div>
     <div class="fcr"><div class="avs">${["Mi","Do","Fa","Yo"].map((n, i) => av(n, pal()[i])).join("")}</div><div><b>Barkada</b><span>4 members · all free Sunday</span></div></div></div>
     <div class="cap"><h2>Find the hours your barkada has in common.</h2><p>Share your class schedule once. Unitime shows when everyone is free.</p></div></aside></div>`;
@@ -437,7 +468,7 @@ function render() {
   const dates = weekDates(), me = S.user.id;
   const avail = computeAvailability();
   const scopedFree = S.focusCol !== null ? avail.free.filter(r => r.col === S.focusCol) : avail.free;
-  const best = scopedFree.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0];
+  const best = scopedFree.slice().sort((a, b) => b.score - a.score || b.n - a.n || a.col - b.col)[0];
   const g = S.groups.find(x => x.id === S.gid);
   const initial = esc(S.user.name[0].toUpperCase());
   const totalUnread = Object.values(S.unread).reduce((a, b) => a + b, 0);
@@ -526,14 +557,16 @@ function rightPanel(avail) {
   const dayScopedFree = S.focusCol !== null ? free.filter(r => r.col === S.focusCol) : free;
   const dayScopedAlmost = S.focusCol !== null ? almost.filter(r => r.col === S.focusCol) : almost;
 
+  // Smart sort: highest smart score first, then duration, then soonest day
   const filtered = dayScopedFree.filter(r => r.n >= S.minFreeH);
-  const list = filtered.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s);
-  const almostList = dayScopedAlmost.filter(r => r.n >= S.minFreeH).slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s);
+  const list = filtered.slice().sort((a, b) => b.score - a.score || b.n - a.n || a.col - b.col || a.s - b.s);
+  const almostList = dayScopedAlmost.filter(r => r.n >= S.minFreeH).slice().sort((a, b) => b.score - a.score || b.n - a.n || a.col - b.col || a.s - b.s);
 
   const tot = list.reduce((t, r) => t + r.n, 0);
-  const longestKey = list[0]?.key || "";
-  const allCombined = [...list, ...(S.showAlmost ? almostList : [])];
-  const activeSlot = allCombined.find(r => r.key === S.pickedSlot) || list[0] || (S.showAlmost ? almostList[0] : null);
+  const bestKey = list[0]?.key || "";
+  const hasAlmost = S.members.length >= 3;
+  const allCombined = [...list, ...(hasAlmost && S.showAlmost ? almostList : [])];
+  const activeSlot = allCombined.find(r => r.key === S.pickedSlot) || list[0] || (hasAlmost && S.showAlmost ? almostList[0] : null);
   const visible = S.showAllFree ? list : list.slice(0, 4);
   const lab = r => `${DN[r.d]} ${r.date.getDate()} · ${fmt(r.s)}–${fmt(r.s + r.n)}`;
 
@@ -552,23 +585,23 @@ function rightPanel(avail) {
       : `Hey! Everyone's free ${lab(activeSlot)} (${dur(activeSlot.n)}). Want to hang out? (via Unitime)`)
     : "";
 
-  return `<aside class="right" id="rp"><h2>Free together</h2><p>${dur(tot)} across ${list.length} slot${list.length === 1 ? "" : "s"}, all ${S.members.length} of you</p>
+  return `<aside class="right" id="rp"><h2>Best free times</h2><p>${dur(tot)} across ${list.length} slot${list.length === 1 ? "" : "s"}, all ${S.members.length} of you</p>
   ${dayBanner}
   <div class="fchips" role="group" aria-label="Minimum duration">${filters}</div>
   <div class="slots-list">${visible.map(r => {
-    const isLongest = r.key === longestKey;
+    const isBest = r.key === bestKey;
     const isPicked = activeSlot && r.key === activeSlot.key;
-    return `<button type="button" class="slot ${isLongest ? "best" : ""} ${isPicked ? "sel" : ""}" data-act="pickslot" data-k="${r.key}" data-date="${isoDate(r.date)}">
-      <div><b>${lab(r)}</b><span>${dur(r.n)}</span></div>
-      ${isLongest ? '<span class="tag">LONGEST</span>' : (isPicked ? '<span class="tag sel-tag">SELECTED</span>' : "")}
+    return `<button type="button" class="slot ${isBest ? "best" : ""} ${isPicked ? "sel" : ""}" data-act="pickslot" data-k="${r.key}" data-date="${isoDate(r.date)}">
+      <div><b>${lab(r)}</b><span>${esc(r.reason)}</span></div>
+      ${isBest ? '<span class="tag">BEST PICK</span>' : (isPicked ? '<span class="tag sel-tag">SELECTED</span>' : "")}
     </button>`;
   }).join("") || '<p style="margin-top:12px">No 100% free slots match this filter.</p>'}</div>
   ${list.length > 4 ? `<button type="button" class="more-btn" data-act="togmore">${S.showAllFree ? "Show less" : `+ ${list.length - 4} more slots`}</button>` : ""}
-  ${S.members.length >= 2 ? `<div class="af-head">
+  ${hasAlmost ? `<div class="af-head">
     <span>Almost free (${S.members.length - 1}/${S.members.length})</span>
     <button type="button" class="af-tog ${S.showAlmost ? "on" : ""}" data-act="togalmost">${S.showAlmost ? "Hide" : "Show"} (${almostList.length})</button>
   </div>` : ""}
-  ${S.members.length >= 2 && S.showAlmost ? `<div class="slots-list af-list">${almostList.slice(0, 4).map(r => {
+  ${hasAlmost && S.showAlmost ? `<div class="slots-list af-list">${almostList.slice(0, 4).map(r => {
     const isPicked = activeSlot && r.key === activeSlot.key;
     return `<div class="slot almost ${isPicked ? "sel" : ""}" data-act="pickslot" data-k="${r.key}" data-date="${isoDate(r.date)}" role="button" tabindex="0">
       <div><b>${lab(r)}</b><span>${dur(r.n)} · Only <b>${esc(r.blockerName)}</b> (${esc(r.blockerTitle)})</span></div>
@@ -616,7 +649,7 @@ const findB = id => S.blocks.find(b => same(b.id, id));
 const mine = () => S.blocks.filter(b => b.user_id === S.user.id);
 const pick = b => [b.title, b.day, b.start_h, b.end_h, on(b)].join("|");
 const liveChip = () => `<span id="lv" class="live-chip ${S.live ? "on" : ""}" role="status">${S.live ? "Live" : "Connecting…"}</span>`;
-const bestHTML = best => best ? `<div class="fp mfp"><div><b>${DN[best.d]} ${best.date.getDate()} · ${fmt(best.s)}–${fmt(best.s + best.n)}</b><span>Longest shared free window</span></div><span class="tag">Longest</span></div>` : "";
+const bestHTML = best => best ? `<div class="fp mfp"><div><b>${DN[best.d]} ${best.date.getDate()} · ${fmt(best.s)}–${fmt(best.s + best.n)}</b><span>${esc(best.reason)} · Best group pick</span></div><span class="tag">Best Pick</span></div>` : "";
 
 function lastEditTs(uid) {
   let max = S.recentEdit[uid] || 0;
@@ -652,14 +685,14 @@ function dayBestBannerHTML(col, avail) {
   if (!dt) return "";
   const dow = dowOf(dt);
   const { free, almost } = avail || computeAvailability();
-  const dayFree = free.filter(r => r.col === col).sort((a, b) => b.n - a.n || a.s - b.s);
-  const dayAlmost = almost.filter(r => r.col === col).sort((a, b) => b.n - a.n || a.s - b.s);
+  const dayFree = free.filter(r => r.col === col).sort((a, b) => b.score - a.score || b.n - a.n || a.s - b.s);
+  const dayAlmost = almost.filter(r => r.col === col).sort((a, b) => b.score - a.score || b.n - a.n || a.s - b.s);
   const isPinned = S.focusCol === col;
   let body = "";
   if (dayFree.length) {
     const b = dayFree[0];
-    body = `Best on <b>${DN[dow]} ${dt.getDate()}</b>: <span class="db-win">${fmt(b.s)}–${fmt(b.s + b.n)}</span> <small>(${dur(b.n)} · all ${S.members.length} free)</small>`;
-  } else if (dayAlmost.length) {
+    body = `Best on <b>${DN[dow]} ${dt.getDate()}</b>: <span class="db-win">${fmt(b.s)}–${fmt(b.s + b.n)}</span> <small>(${esc(b.reason)} · all ${S.members.length} free)</small>`;
+  } else if (S.members.length >= 3 && dayAlmost.length) {
     const b = dayAlmost[0];
     body = `No 100% free slot on <b>${DN[dow]} ${dt.getDate()}</b> · Almost free: <span class="db-win af">${fmt(b.s)}–${fmt(b.s + b.n)}</span> <small>(only ${esc(b.blockerName)} busy)</small>`;
   } else {
@@ -679,6 +712,7 @@ function calHTML(avail) {
   const whoMember = S.members.find(m => m.id === S.who);
   const whoLabel = mineView ? "Your busy slots" : `${esc(whoMember?.name || "Member")}'s busy slots`;
   const activeCol = S.focusCol !== null ? S.focusCol : S.hoverCol;
+  const hasAlmost = S.members.length >= 3;
 
   const orderedMembers = S.members.slice().sort((a, b) => {
     if (a.id === me) return -1;
@@ -721,7 +755,7 @@ function calHTML(avail) {
     const d = dowOf(dt), ds = isoDate(dt);
     const colCls = S.focusCol !== null ? (S.focusCol === col ? " day-focus" : " day-dim") : "";
     const freeHTML = runs.filter(r => r.col === col).map(r => `<div class="free" style="--s:${r.s - H0};--n:${r.n}">${r.n >= 1 ? "Free" : ""}</div>`).join("");
-    const almostHTML = (S.showAlmost && S.members.length >= 2)
+    const almostHTML = (S.showAlmost && hasAlmost)
       ? almostRuns.filter(r => r.col === col).map(r => `<div class="almost-free" style="--s:${r.s - H0};--n:${r.n}" title="${S.members.length - 1}/${S.members.length} free · Only ${esc(r.blockerName)} has ${esc(r.blockerTitle)}">${r.n >= 1 ? `${S.members.length - 1}/${S.members.length} · ${esc(r.blockerName)}` : ""}</div>`).join("")
       : "";
     return `<div class="day${mineView ? " edit" : ""}${colCls}" data-col="${col}" data-d="${d}" data-date="${ds}">${S.blocks.filter(b => activeOn(b, dt)).map(blk).join("")}${freeHTML}${almostHTML}</div>`;
@@ -730,7 +764,7 @@ function calHTML(avail) {
     <span><i style="background:${whoCol[1]};border-left:3px solid ${whoCol[0]}"></i>${whoLabel}</span>
     <span><i style="background:var(--busy);border-left:3px solid var(--busy-bd)"></i>Others busy</span>
     <span><i style="background:var(--free-bg);border:1px dashed var(--free)"></i>All ${S.members.length} free</span>
-    ${S.members.length >= 2 ? `<span><i style="background:#FEF3C7;border:1px dashed #D97706"></i>Almost free (${S.members.length - 1}/${S.members.length})</span>` : ""}
+    ${hasAlmost ? `<span><i style="background:var(--af-bg1);border:1px dashed var(--af-bd)"></i>Almost free (${S.members.length - 1}/${S.members.length})</span>` : ""}
   </div>`;
   S.flash = {};
   return html;
@@ -744,7 +778,7 @@ function paintLive() {
   const rp = $("#rp"), bp = $("#bp"), lv = $("#lv");
   const scopedFree = S.focusCol !== null ? avail.free.filter(r => r.col === S.focusCol) : avail.free;
   if (rp) rp.outerHTML = rightPanel(avail);
-  if (bp) bp.innerHTML = bestHTML(scopedFree.slice().sort((a, b) => b.n - a.n || a.col - b.col || a.s - b.s)[0]);
+  if (bp) bp.innerHTML = bestHTML(scopedFree.slice().sort((a, b) => b.score - a.score || b.n - a.n || a.col - b.col)[0]);
   if (lv) lv.outerHTML = liveChip();
 }
 const live = () => { if (D) S.pend = true; else paintLive(); };
@@ -833,11 +867,11 @@ document.addEventListener("click", e => {
     try { unsub?.(); unsubB?.(); unsubP?.(); unsubF?.(); S.pgid = null; closeChat(); closeCtx(); await api.signOut(); S.user = null; S.gid = null; S.mode = "in"; S.calHour = null; }
     finally { S.out = false; }
     render();
-  }, { text: "Signing out…", min: 450 }));
-  else if (a === "grp") { S.gid = id; S.mTab = "sched"; S.pickedSlot = null; S.showAllFree = false; S.focusCol = null; run(() => withLoader(refresh, { text: "Loading group…", min: 250, delay: 120 })); }
+  }, { text: "Signing out…", min: 650 }));
+  else if (a === "grp") { S.gid = id; S.mTab = "sched"; S.pickedSlot = null; S.showAllFree = false; S.focusCol = null; run(() => withLoader(refresh, { text: "Loading group…", min: 500, delay: 120 })); }
   else if (a === "mtab") { S.mTab = t.dataset.t; render(); }
-  else if (a === "chat") { e.stopPropagation(); run(() => withLoader(() => openChat(id, t.dataset.gid), { text: "Opening chat…", min: 200, delay: 150 })); }
-  else if (a === "gchat") run(() => withLoader(() => openGroupChat(t.dataset.gid || S.gid), { text: "Opening chat…", min: 200, delay: 150 }));
+  else if (a === "chat") { e.stopPropagation(); run(() => withLoader(() => openChat(id, t.dataset.gid), { text: "Opening chat…", min: 450, delay: 140 })); }
+  else if (a === "gchat") run(() => withLoader(() => openGroupChat(t.dataset.gid || S.gid), { text: "Opening chat…", min: 450, delay: 140 }));
   else if (a === "cclose") closeChat();
   else if (a === "pw") { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; t.setAttribute("aria-label", i.type === "password" ? "Show password" : "Hide password"); }
   else if (a === "propose") { navigator.clipboard?.writeText(t.dataset.t).catch(() => {}); S.msg = { t: "Copied to your clipboard: " + t.dataset.t }; render(); }
@@ -920,7 +954,7 @@ document.addEventListener("click", e => {
   else if (a === "joininv") (async () => {
     const code = t.dataset.code;
     try {
-      await withLoader(async () => { S.gid = await api.joinGroup(code); await refresh(); }, { text: "Joining group…", min: 350 });
+      await withLoader(async () => { S.gid = await api.joinGroup(code); await refresh(); }, { text: "Joining group…", min: 550 });
       paintMsgs(); toast("You joined the group", "ok");
     } catch (x) { toastErr(/invalid invite/i.test(x.message || "") ? `“${code}” isn’t a valid invite code. It may have been mistyped or changed.` : (x.message || "Couldn’t join that group."), "Invalid invite code"); }
   })();
@@ -966,7 +1000,7 @@ document.addEventListener("submit", e => {
       if (!DEMO && !r.session) { S.msg = { t: `Almost there! We sent a confirmation link to ${em}. Open it, then sign in.` }; S.mode = "in"; return render(); }
     } else await api.signIn(em, pw);
     await boot();
-  }, { text: S.mode === "up" ? "Creating your account…" : "Signing you in…", min: 500 }));
+  }, { text: S.mode === "up" ? "Creating your account…" : "Signing you in…", min: 700 }));
   if (f === "fAdd") (async () => {
     const err = $("#aerr"); err.hidden = true;
     try {
@@ -1038,11 +1072,11 @@ document.addEventListener("submit", e => {
       render();
       $("#dInv")?.showModal();
     }
-  }, { text: "Creating group…", min: 350 }); } catch (x) { gnote(x.message || String(x), "Couldn’t create group"); } })();
+  }, { text: "Creating group…", min: 550 }); } catch (x) { gnote(x.message || String(x), "Couldn’t create group"); } })();
   if (f === "fJoin") (async () => {
     const code = $("#gc").value.trim();
     if (!code) return gnote("Enter an invite code.", "Invite code needed");
-    try { await withLoader(async () => { S.gid = await api.joinGroup(code); $("#dGrp").close(); await refresh(); }, { text: "Joining group…", min: 350 }); }
+    try { await withLoader(async () => { S.gid = await api.joinGroup(code); $("#dGrp").close(); await refresh(); }, { text: "Joining group…", min: 550 }); }
     catch (x) {
       const m = x.message || String(x);
       const bad = /invalid invite/i.test(m);
@@ -1219,4 +1253,4 @@ if (!DEMO) sb.auth.onAuthStateChange(ev => {
   S.msg = { t: "You were signed out because your session ended. Please sign in again." };
   render();
 });
-run(() => withLoader(boot, { text: "Loading Unitime…", min: 350 }));
+run(() => withLoader(boot, { text: "Loading Unitime…", min: 650 }));
