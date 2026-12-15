@@ -2323,7 +2323,7 @@ dialog input[type="date"] {
   display: grid;
   place-items: center;
   opacity: 0;
-  transition: opacity .22s ease;
+  transition: opacity .38s ease;
 }
 .ld[hidden] {
   display: none;
@@ -2339,10 +2339,11 @@ dialog input[type="date"] {
 }
 .ld-mark {
   position: relative;
-  width: 54px;
-  height: 54px;
+  width: 60px;
+  height: 60px;
   display: grid;
   place-items: center;
+  animation: ldPulse 2.8s ease-in-out infinite;
 }
 .ld-ring {
   position: absolute;
@@ -2350,10 +2351,14 @@ dialog input[type="date"] {
   border-radius: 50%;
   border: 3px solid var(--ind-soft);
   border-top-color: var(--ind);
-  animation: spin .8s linear infinite;
+  animation: spin 3.6s linear infinite;
 }
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+@keyframes ldPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
 }
 .ld-t {
   font-weight: 700;
